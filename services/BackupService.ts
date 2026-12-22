@@ -12,7 +12,13 @@ import { useOutputOptions } from '@/store/useOutputOptions'
 import { useReadingProgressStore } from '@/store/useReadingProgress'
 import { useSiderStore } from '@/store/useSiderStore'
 import { type FontSize, useStyleStore } from '@/store/useStyleStore'
-import { useTTSStore } from '@/store/useTTSStore'
+import {
+  DEFAULT_CUSTOM_OPENAI_TTS_CONFIG,
+  DEFAULT_SYSTEM_TTS_CONFIG,
+  DEFAULT_VOLCENGINE_TTS_CONFIG,
+  useTTSStore,
+} from '@/store/useTTSStore'
+import { type CustomOpenAITTSConfig, normalizeTTSProvider } from '@/types/tts'
 import type { Book, Bookmark, ReadingProgress } from '@/types/book'
 import type {
   LLMHistory,
@@ -44,8 +50,10 @@ export interface BackupLLMSettings {
   providers: Provider[]
   chatModel: Model | null
   parseModel: Model | null
+  translateModel?: Model | null
   chatThinking: ThinkingConfig
   parseThinking: ThinkingConfig
+  translateThinking?: ThinkingConfig
   level?: number
 }
 
@@ -79,6 +87,7 @@ export interface BackupTTSSettings {
       voiceType: string
       speedRatio: number
     }
+    custom_openai?: CustomOpenAITTSConfig
     volcengine: {
       voiceType: string
       speedRatio: number
@@ -89,6 +98,8 @@ export interface BackupTTSSettings {
   ttsGlobalConfig: {
     autoSentenceTTS: boolean
     autoWordTTS: boolean
+    autoSelectionTTS?: boolean
+    autoScrollFollow?: boolean
   }
 }
 
@@ -195,8 +206,14 @@ function redactSettings(
       providers: redactProviders(settings.llm.providers, includeApiKeys),
       chatModel: settings.llm.chatModel ? { ...settings.llm.chatModel } : null,
       parseModel: settings.llm.parseModel ? { ...settings.llm.parseModel } : null,
+      ...(settings.llm.translateModel !== undefined
+        ? { translateModel: settings.llm.translateModel ? { ...settings.llm.translateModel } : null }
+        : {}),
       chatThinking: { ...settings.llm.chatThinking },
       parseThinking: { ...settings.llm.parseThinking },
+      ...(settings.llm.translateThinking
+        ? { translateThinking: { ...settings.llm.translateThinking } }
+        : {}),
     }
   }
 
@@ -218,6 +235,14 @@ function redactSettings(
       ttsProvider: settings.tts.ttsProvider,
       ttsConfig: {
         system: { ...settings.tts.ttsConfig.system },
+        ...(settings.tts.ttsConfig.custom_openai
+          ? {
+              custom_openai: {
+                ...settings.tts.ttsConfig.custom_openai,
+                apiKey: includeApiKeys ? settings.tts.ttsConfig.custom_openai.apiKey : '',
+              },
+            }
+          : {}),
         volcengine: {
           ...settings.tts.ttsConfig.volcengine,
           appid: includeApiKeys ? settings.tts.ttsConfig.volcengine.appid : '',
@@ -551,12 +576,18 @@ function mergeSettingsPayload(
         parseModel: strategy === 'overwrite'
           ? (inLlm.parseModel ?? localLlm.parseModel)
           : (localLlm.parseModel ?? inLlm.parseModel ?? null),
+        translateModel: strategy === 'overwrite'
+          ? (inLlm.translateModel !== undefined ? inLlm.translateModel : (localLlm.translateModel ?? null))
+          : (localLlm.translateModel ?? inLlm.translateModel ?? null),
         chatThinking: strategy === 'overwrite'
           ? (inLlm.chatThinking ?? localLlm.chatThinking)
           : localLlm.chatThinking,
         parseThinking: strategy === 'overwrite'
           ? (inLlm.parseThinking ?? localLlm.parseThinking)
           : localLlm.parseThinking,
+        translateThinking: strategy === 'overwrite'
+          ? (inLlm.translateThinking ?? localLlm.translateThinking)
+          : (localLlm.translateThinking ?? inLlm.translateThinking),
         level: strategy === 'overwrite' ? (inLlm.level ?? localLlm.level) : localLlm.level,
       }
     } else {
@@ -623,13 +654,45 @@ function mergeSettingsPayload(
     const localTts = localSettings.tts
     const inTts = incomingSettings.tts
     if (!localTts) {
-      next.tts = inTts
+      next.tts = {
+        ...inTts,
+        ttsConfig: {
+          ...inTts.ttsConfig,
+          ...(inTts.ttsConfig?.custom_openai
+            ? {
+                custom_openai: {
+                  ...inTts.ttsConfig.custom_openai,
+                  apiKey: archiveIncludedKeys ? inTts.ttsConfig.custom_openai.apiKey || '' : '',
+                },
+              }
+            : {}),
+        },
+      }
     } else if (strategy === 'overwrite') {
+      const mergedCustomOpenAI =
+        inTts.ttsConfig?.custom_openai || localTts.ttsConfig.custom_openai
+          ? {
+              ...DEFAULT_CUSTOM_OPENAI_TTS_CONFIG,
+              ...(localTts.ttsConfig.custom_openai ?? {}),
+              ...(inTts.ttsConfig?.custom_openai ?? {}),
+              apiKey:
+                archiveIncludedKeys && inTts.ttsConfig?.custom_openai?.apiKey
+                  ? inTts.ttsConfig.custom_openai.apiKey
+                  : localTts.ttsConfig.custom_openai?.apiKey ||
+                    inTts.ttsConfig?.custom_openai?.apiKey ||
+                    '',
+            }
+          : undefined
+
       next.tts = {
         ttsProvider: inTts.ttsProvider || localTts.ttsProvider,
-        ttsGlobalConfig: inTts.ttsGlobalConfig ?? localTts.ttsGlobalConfig,
+        ttsGlobalConfig: {
+          ...localTts.ttsGlobalConfig,
+          ...(inTts.ttsGlobalConfig ?? {}),
+        },
         ttsConfig: {
           system: inTts.ttsConfig?.system ?? localTts.ttsConfig.system,
+          ...(mergedCustomOpenAI ? { custom_openai: mergedCustomOpenAI } : {}),
           volcengine: {
             ...localTts.ttsConfig.volcengine,
             ...(inTts.ttsConfig?.volcengine ?? {}),
@@ -649,10 +712,22 @@ function mergeSettingsPayload(
         },
       }
     } else {
+      const skippedCustomOpenAI =
+        localTts.ttsConfig.custom_openai || inTts.ttsConfig?.custom_openai
+          ? {
+              ...DEFAULT_CUSTOM_OPENAI_TTS_CONFIG,
+              ...(localTts.ttsConfig.custom_openai ?? inTts.ttsConfig?.custom_openai ?? {}),
+              apiKey:
+                localTts.ttsConfig.custom_openai?.apiKey ||
+                (archiveIncludedKeys ? inTts.ttsConfig?.custom_openai?.apiKey || '' : ''),
+            }
+          : undefined
+
       next.tts = {
         ...localTts,
         ttsConfig: {
           ...localTts.ttsConfig,
+          ...(skippedCustomOpenAI ? { custom_openai: skippedCustomOpenAI } : {}),
           volcengine: {
             ...localTts.ttsConfig.volcengine,
             appid:
@@ -827,8 +902,10 @@ export function createAppBackupDriver(): BackupStorageDriver {
           providers: llm.providers,
           chatModel: llm.chatModel,
           parseModel: llm.parseModel,
+          translateModel: llm.translateModel,
           chatThinking: llm.chatThinking,
           parseThinking: llm.parseThinking,
+          translateThinking: llm.translateThinking,
           level: llm.level,
         },
         outputOptions: {
@@ -865,8 +942,10 @@ export function createAppBackupDriver(): BackupStorageDriver {
           providers: next.llm.providers,
           chatModel: next.llm.chatModel,
           parseModel: next.llm.parseModel,
+          ...(next.llm.translateModel !== undefined ? { translateModel: next.llm.translateModel } : {}),
           chatThinking: next.llm.chatThinking,
           parseThinking: next.llm.parseThinking,
+          ...(next.llm.translateThinking !== undefined ? { translateThinking: next.llm.translateThinking } : {}),
           ...(next.llm.level !== undefined ? { level: next.llm.level } : {}),
         })
       }
@@ -896,10 +975,28 @@ export function createAppBackupDriver(): BackupStorageDriver {
         })
       }
       if (next.tts) {
+        const currentTTS = useTTSStore.getState()
         useTTSStore.setState({
-          ttsProvider: next.tts.ttsProvider,
-          ttsConfig: next.tts.ttsConfig,
-          ttsGlobalConfig: next.tts.ttsGlobalConfig,
+          ttsProvider: normalizeTTSProvider(next.tts.ttsProvider),
+          ttsConfig: {
+            system: {
+              ...DEFAULT_SYSTEM_TTS_CONFIG,
+              ...(next.tts.ttsConfig?.system ?? {}),
+            },
+            custom_openai: {
+              ...DEFAULT_CUSTOM_OPENAI_TTS_CONFIG,
+              ...currentTTS.ttsConfig.custom_openai,
+              ...(next.tts.ttsConfig?.custom_openai ?? {}),
+            },
+            volcengine: {
+              ...DEFAULT_VOLCENGINE_TTS_CONFIG,
+              ...(next.tts.ttsConfig?.volcengine ?? {}),
+            },
+          },
+          ttsGlobalConfig: {
+            ...currentTTS.ttsGlobalConfig,
+            ...next.tts.ttsGlobalConfig,
+          },
         })
       }
     },

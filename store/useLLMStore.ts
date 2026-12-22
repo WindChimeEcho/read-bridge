@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { Model, Provider, ThinkingConfig } from '@/types/llm'
 import { newProvider } from '@/utils/provider'
-import { defaultProviders, DEFAULT_THINKING_CONFIG } from '@/config/llm'
-import { upgradeLLMState } from '@/utils/llm'
+import { defaultProviders, DEFAULT_THINKING_CONFIG, DEFAULT_TRANSLATE_THINKING_CONFIG } from '@/config/llm'
+import { isProviderConfigured, upgradeLLMState } from '@/utils/llm'
 interface LLMStore {
   level: number
   setLevel: (level: number) => void
@@ -25,12 +25,18 @@ interface LLMStore {
   parseModel: Model | null
   // 设置解析模型
   setParseModel: (model: Model | null) => void
+  // 直接翻译模型（留空时回退到解析模型）
+  translateModel: Model | null
+  setTranslateModel: (model: Model | null) => void
   // 聊天思考配置
   chatThinking: ThinkingConfig
   setChatThinking: (thinking: ThinkingConfig) => void
   // 解析思考配置
   parseThinking: ThinkingConfig
   setParseThinking: (thinking: ThinkingConfig) => void
+  // 翻译思考配置
+  translateThinking: ThinkingConfig
+  setTranslateThinking: (thinking: ThinkingConfig) => void
 }
 
 export const useLLMStore = create<LLMStore>()(
@@ -43,12 +49,14 @@ export const useLLMStore = create<LLMStore>()(
         providers: state.providers.map(item => item.id === provider.id ? provider : item),
         chatModel: refreshSelectedModel(state.chatModel, provider),
         parseModel: refreshSelectedModel(state.parseModel, provider),
+        translateModel: refreshSelectedModel(state.translateModel, provider),
       })),
       addProvider: () => set({ providers: [...get().providers, newProvider()] }),
       deleteProvider: (providerId: string) => set(state => ({
         providers: state.providers.filter(provider => provider.id !== providerId),
         chatModel: state.chatModel?.providerId === providerId ? null : state.chatModel,
         parseModel: state.parseModel?.providerId === providerId ? null : state.parseModel,
+        translateModel: state.translateModel?.providerId === providerId ? null : state.translateModel,
       })),
       models: () => get().providers
         .filter(isProviderConfigured)
@@ -57,14 +65,18 @@ export const useLLMStore = create<LLMStore>()(
       setChatModel: (model: Model | null) => set({ chatModel: model }),
       parseModel: null,
       setParseModel: (model: Model | null) => set({ parseModel: model }),
+      translateModel: null,
+      setTranslateModel: (model: Model | null) => set({ translateModel: model }),
       chatThinking: { ...DEFAULT_THINKING_CONFIG },
       setChatThinking: (chatThinking: ThinkingConfig) => set({ chatThinking }),
       parseThinking: { ...DEFAULT_THINKING_CONFIG },
       setParseThinking: (parseThinking: ThinkingConfig) => set({ parseThinking }),
+      translateThinking: { ...DEFAULT_TRANSLATE_THINKING_CONFIG },
+      setTranslateThinking: (translateThinking: ThinkingConfig) => set({ translateThinking }),
     }),
     {
       name: 'llm-storage',
-      version: 2,
+      version: 3,
       migrate: (persistedState, version) => upgradeLLMState(persistedState, version),
     }
   )
@@ -73,9 +85,4 @@ export const useLLMStore = create<LLMStore>()(
 function refreshSelectedModel(selected: Model | null, provider: Provider): Model | null {
   if (!selected || selected.providerId !== provider.id) return selected
   return provider.models.find(model => model.id === selected.id) ?? null
-}
-
-function isProviderConfigured(provider: Provider): boolean {
-  const needsBaseUrl = !provider.protocol || provider.protocol === 'openai-compatible'
-  return Boolean(provider.apiKey && provider.models.length > 0 && (!needsBaseUrl || provider.baseUrl))
 }

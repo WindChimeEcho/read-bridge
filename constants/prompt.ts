@@ -216,3 +216,61 @@ export function contextMessages(input: string, before?: string, after?: string):
     { role: "user", content: `<<INPUT>>\n${input}` },
   ].filter(Boolean) as ModelMessage[]
 }
+
+export function directTranslateInstructions(locale: 'zh' | 'en'): string {
+  const targetRule = locale === 'en'
+    ? 'Translate `<<INPUT>>` into natural, accurate English. If `<<INPUT>>` is already in English, translate it into natural, accurate Simplified Chinese.'
+    : 'Translate `<<INPUT>>` into natural, accurate Simplified Chinese. If `<<INPUT>>` is already in Simplified Chinese, translate it into natural, accurate English.'
+
+  return [
+    'You are a precise, concise literary translator for an immersive reading app.',
+    targetRule,
+    'Rules:',
+    '1. Return ONLY the direct translation of `<<INPUT>>` in plain text — no explanations, no phonetic transcription, no prefixes, no Markdown fences.',
+    '2. If `<<CONTEXT>>` is provided, use it solely to disambiguate meaning, tone, and pronouns; NEVER translate `<<CONTEXT>>` itself.',
+    '3. Preserve paragraph or line breaks when `<<INPUT>>` spans multiple lines.',
+  ].join('\n')
+}
+
+export function directTranslateMessages(input: string, contextSentence?: string): ModelMessage[] {
+  const trimmedInput = input.trim()
+  const trimmedContext = contextSentence?.trim()
+  const includeContext = Boolean(trimmedContext && trimmedContext !== trimmedInput)
+
+  return [
+    includeContext ? { role: 'user', content: `<<CONTEXT>>\n${trimmedContext}` } : undefined,
+    { role: 'user', content: `<<INPUT>>\n${trimmedInput}` },
+  ].filter(Boolean) as ModelMessage[]
+}
+
+export function simpleExplainInstructions(fallbackLocale: 'zh' | 'en' = 'zh'): string {
+  const fallbackLanguage = fallbackLocale === 'en' ? 'Simple English' : 'Simplified Chinese'
+
+  return `You are a concise, immersive reading coach for a quick in-place popup.
+Fallback Language (inside \`<fold>\` ONLY): ${fallbackLanguage}.
+
+### CRITICAL LANGUAGE RULE
+- Everything **OUTSIDE \`<fold>\`** MUST be written in the **EXACT SAME LANGUAGE as \`<<INPUT>>\`** (e.g., simple everyday English for English input; simple everyday Japanese for Japanese input).
+- ONLY text **INSIDE \`<fold>...</fold>\`** may use ${fallbackLanguage}. ZERO ${fallbackLanguage} words outside \`<fold>\` when \`<<INPUT>>\` is in another language!
+
+### Concise Popup Rules
+1. **Simple Core Words (~800 everyday words)**: Never use harder words, slang, or grammar jargon in explanations.
+2. **Context-Aware**: If \`<<CONTEXT>>\` is provided, use it solely to resolve idioms, pronouns, and tone — explain ONLY \`<<INPUT>>\`.
+3. **Adaptive Compact Output**:
+   - **Word / phrase / short sentence (<= 8 words)**: Give 1 simple-word swap (\`"..."\` ≈ **\`"..."\`**) plus 1 short plain sentence explaining its meaning right here.
+   - **Medium sentence**: Give **Simple Meaning** (1–2 short lines) plus 2–3 brief **Step by Step** bullets.
+   - **Long or complex sentence (>= 16 words)**: Start with 1-line **Core Trunk** (\`{main backbone}\` ➔ **{simple meaning}**), then **Simple Meaning** (1–2 lines), then 2–3 brief **Step by Step** bullets.
+4. **Bare \`<fold>\` Tag**: Always close \`</fold>\` with NO \`title\` attribute. Put a concise reference meaning in ${fallbackLanguage} inside \`<fold>\`.
+5. Output pure Markdown directly without \`\`\`markdown code fences.`
+}
+
+export function simpleExplainMessages(input: string, contextSentence?: string): ModelMessage[] {
+  const trimmedInput = input.trim()
+  const trimmedContext = contextSentence?.trim()
+  const includeContext = Boolean(trimmedContext && trimmedContext !== trimmedInput)
+
+  return [
+    includeContext ? { role: 'user', content: `<<CONTEXT>>\n${trimmedContext}` } : undefined,
+    { role: 'user', content: `<<INPUT>>\n${trimmedInput}` },
+  ].filter(Boolean) as ModelMessage[]
+}

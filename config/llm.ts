@@ -1,6 +1,7 @@
 import { Provider, ThinkingConfig } from "@/types/llm";
 
 export const DEFAULT_THINKING_CONFIG: ThinkingConfig = { mode: 'default', effort: 'medium' }
+export const DEFAULT_TRANSLATE_THINKING_CONFIG: ThinkingConfig = { mode: 'disabled', effort: 'low' }
 
 export const defaultProviders = (): Provider[] => {
   return [

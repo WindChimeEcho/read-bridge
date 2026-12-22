@@ -24,6 +24,8 @@ export default function SiderContent() {
     word,
     wordDetails,
     wordReasoning,
+    loading: wordLoading,
+    error: wordError,
     lookupWord,
   } = useWordLookup(sentence)
 
@@ -56,7 +58,15 @@ export default function SiderContent() {
       </div>
       <div className={selectedTab === 'word-details' ? 'flex flex-col flex-1 min-h-0' : 'hidden'}>
         {word && canRun
-          ? <WordDetails wordDetails={wordDetails} reasoning={wordReasoning} />
+          ? (
+            <WordDetails
+              word={word}
+              wordDetails={wordDetails}
+              reasoning={wordReasoning}
+              loading={wordLoading}
+              error={wordError}
+            />
+          )
           : <Empty description={canRun ? t('sider.noWordSelected') : t('sider.noAnalysisModelSelected')} className="flex flex-col items-center justify-center h-[262px]" />}
       </div>
       <Divider className="my-0" />

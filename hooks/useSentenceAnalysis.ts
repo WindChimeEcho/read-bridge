@@ -14,6 +14,7 @@ import { useBookmarkStore } from '@/store/useBookmarkStore'
 import { useLLMStore } from '@/store/useLLMStore'
 import { useOutputOptions } from '@/store/useOutputOptions'
 import { useReaderSessionStore } from '@/store/useReaderSessionStore'
+import { useReadingLogStore } from '@/store/useReadingLogStore'
 import { useReadingProgressStore } from '@/store/useReadingProgress'
 import { useTTSStore } from '@/store/useTTSStore'
 import type { SentenceAnalysis } from '@/types/ai'
@@ -34,6 +35,8 @@ export function useSentenceAnalysis() {
   const { readingProgress } = useReadingProgressStore()
   const selectedLineIndex = useReaderSessionStore(state => state.selectedLineIndex)
   const selectedSentenceText = useReaderSessionStore(state => state.selectedSentenceText)
+  const selectionMode = useReaderSessionStore(state => state.selectionMode)
+  const customContextRange = useReaderSessionStore(state => state.customContextRange)
   const selectionSeq = useReaderSessionStore(state => state.selectionSeq)
   const jumpSeq = useReaderSessionStore(state => state.jumpSeq)
   const clearWordSelection = useReaderSessionStore(state => state.clearWordSelection)
@@ -165,13 +168,69 @@ export function useSentenceAnalysis() {
   }, [abortAllRequests, parseModel, parseProvider, parseThinking, sentenceOptions, updateAnalysis])
 
   useEffect(() => {
-    if (selectionSeq === 0 || selectedLineIndex === null || !readingProgress.bookId) return
+    if (selectionSeq === 0 || !readingProgress.bookId) return
 
     const { chapterIndex } = readingProgress.currentLocation
     const chapter = readingProgress.sentenceChapters[chapterIndex] ?? []
+
+    if (selectionMode === 'custom') {
+      const customText = selectedSentenceText.trim()
+      if (!customText) return
+
+      const context = customContextRange
+        ? collectSurroundingContext(
+            chapter,
+            customContextRange.startLineIndex,
+            customContextRange.endLineIndex
+          )
+        : {}
+
+      const singleLineContext =
+        customContextRange &&
+        customContextRange.startLineIndex === customContextRange.endLineIndex
+          ? chapter[customContextRange.startLineIndex]
+          : undefined
+
+      void useReadingLogStore.getState().recordEvent({
+        bookId: readingProgress.bookId,
+        chapterIndex,
+        chapterTitle: useReadingLogStore.getState().getChapterTitle(readingProgress.bookId, chapterIndex),
+        lineIndex: customContextRange ? customContextRange.startLineIndex : null,
+        type: 'sentence_analysis',
+        source: 'context_menu',
+        text: customText,
+        contextSentence: singleLineContext,
+        detail: 'excerpt',
+      })
+
+      setBookmarkInfo(null)
+
+      if (ttsGlobalConfig.autoSentenceTTS) {
+        void ttsController.speak(customText)
+      }
+
+      processSentence(customText, readingProgress.bookId, context.before, context.after)
+      return
+    }
+
+    if (selectedLineIndex === null) return
+
     const lineSentence = chapter[selectedLineIndex] ?? selectedSentenceText
     const { batch, lastIndex } = collectSentenceBatch(chapter, selectedLineIndex, batchProcessingSize)
     const { before, after } = collectSurroundingContext(chapter, selectedLineIndex, lastIndex)
+
+    if (batch.trim()) {
+      void useReadingLogStore.getState().recordEvent({
+        bookId: readingProgress.bookId,
+        chapterIndex,
+        chapterTitle: useReadingLogStore.getState().getChapterTitle(readingProgress.bookId, chapterIndex),
+        lineIndex: selectedLineIndex,
+        type: 'sentence_analysis',
+        source: 'line_click',
+        text: batch,
+        detail: 'line',
+      })
+    }
 
     setBookmarkInfo({
       bookId: readingProgress.bookId,
@@ -190,11 +249,25 @@ export function useSentenceAnalysis() {
   }, [selectionSeq])
 
   const editSentence = useCallback((text: string) => {
+    const trimmed = text.trim()
+    if (trimmed && readingProgress.bookId) {
+      const chapterIndex = readingProgress.currentLocation.chapterIndex
+      void useReadingLogStore.getState().recordEvent({
+        bookId: readingProgress.bookId,
+        chapterIndex,
+        chapterTitle: useReadingLogStore.getState().getChapterTitle(readingProgress.bookId, chapterIndex),
+        lineIndex: null,
+        type: 'sentence_analysis',
+        source: 'sentence_edit',
+        text: trimmed,
+        detail: 'edited',
+      })
+    }
     currentSentenceRef.current = ''
     setBookmarkInfo(null)
     clearWordSelection()
     processSentence(text, '')
-  }, [clearWordSelection, processSentence])
+  }, [clearWordSelection, processSentence, readingProgress.bookId, readingProgress.currentLocation.chapterIndex])
 
   const retryRule = useCallback((optionId: string) => {
     const option = sentenceOptions.find(item => item.id === optionId)
@@ -248,6 +321,15 @@ export function useSentenceAnalysis() {
       removeBookmark(bookmarkInfo.bookId, existing.id)
     } else {
       addBookmark(bookmarkInfo)
+      void useReadingLogStore.getState().recordEvent({
+        bookId: bookmarkInfo.bookId,
+        chapterIndex: bookmarkInfo.chapterIndex,
+        chapterTitle: useReadingLogStore.getState().getChapterTitle(bookmarkInfo.bookId, bookmarkInfo.chapterIndex),
+        lineIndex: bookmarkInfo.lineIndex,
+        type: 'bookmark_add',
+        source: 'bookmark',
+        text: bookmarkInfo.sentence,
+      })
     }
   }, [addBookmark, bookmarkInfo, bookmarksByBook, removeBookmark])
 

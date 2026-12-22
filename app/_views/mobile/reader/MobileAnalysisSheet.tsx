@@ -16,6 +16,7 @@ import MarkdownRendererWrapper from '@/app/components/common/MarkdownRendererWra
 import { useSentenceAnalysis } from '@/hooks/useSentenceAnalysis'
 import { useWordLookup } from '@/hooks/useWordLookup'
 import { useTranslation } from '@/i18n/useTranslation'
+import { cleanLookupToken } from '@/services/ReadingLogService'
 import { useReaderSessionStore } from '@/store/useReaderSessionStore'
 import type { AnalysisResult, SentenceAnalysis } from '@/types/ai'
 import { MobileIconButton, MobilePillButton } from '../components/MobileButtons'
@@ -24,11 +25,6 @@ import MobileSheet from '../components/MobileSheet'
 
 interface CompromisedTerm {
   text: string
-}
-
-function cleanLookupToken(raw: string): string {
-  const cleaned = raw.replace(/^[^\p{L}\p{N}'-]+|[^\p{L}\p{N}'-]+$/gu, '')
-  return cleaned || raw.trim()
 }
 
 export default function MobileAnalysisSheet() {
@@ -68,7 +64,7 @@ export default function MobileAnalysisSheet() {
     return Array.isArray(parsed) ? parsed : []
   }, [sentence])
 
-  const normalizedSelectedWord = word.trim().toLowerCase()
+  const normalizedSelectedWord = cleanLookupToken(word).toLowerCase()
 
   return (
     <MobileSheet

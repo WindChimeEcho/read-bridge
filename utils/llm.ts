@@ -1,5 +1,53 @@
 import { ThinkingConfig, ReasoningEffort, Provider, Model } from '@/types/llm'
-import { defaultProviders, DEFAULT_THINKING_CONFIG } from '@/config/llm'
+import {
+  defaultProviders,
+  DEFAULT_THINKING_CONFIG,
+  DEFAULT_TRANSLATE_THINKING_CONFIG,
+} from '@/config/llm'
+
+export function isProviderConfigured(provider: Provider): boolean {
+  const needsBaseUrl = !provider.protocol || provider.protocol === 'openai-compatible'
+  return Boolean(provider.apiKey && provider.models.length > 0 && (!needsBaseUrl || provider.baseUrl))
+}
+
+export function resolveTranslateConfig(params: {
+  providers: Provider[]
+  translateModel: Model | null
+  translateThinking: ThinkingConfig
+  parseModel: Model | null
+  parseThinking: ThinkingConfig
+}): { model: Model | null; provider: Provider | null; thinking: ThinkingConfig } {
+  const findConfiguredProvider = (model: Model | null): Provider | null => {
+    if (!model) return null
+    const provider = params.providers.find(item => item.id === model.providerId) ?? null
+    if (!provider || !isProviderConfigured(provider)) return null
+    return provider
+  }
+
+  const dedicatedProvider = findConfiguredProvider(params.translateModel)
+  if (params.translateModel && dedicatedProvider) {
+    return {
+      model: params.translateModel,
+      provider: dedicatedProvider,
+      thinking: params.translateThinking,
+    }
+  }
+
+  const fallbackProvider = findConfiguredProvider(params.parseModel)
+  if (params.parseModel && fallbackProvider) {
+    return {
+      model: params.parseModel,
+      provider: fallbackProvider,
+      thinking: params.parseThinking,
+    }
+  }
+
+  return {
+    model: null,
+    provider: null,
+    thinking: params.parseThinking,
+  }
+}
 
 export function toSDKReasoning(thinking?: ThinkingConfig): 'provider-default' | 'none' | ReasoningEffort {
   if (!thinking || thinking.mode === 'default') {
@@ -24,8 +72,10 @@ export function upgradeLLMState(persistedState: unknown, version?: number): any 
       providers: defaultProviders(),
       chatModel: null,
       parseModel: null,
+      translateModel: null,
       chatThinking: { ...DEFAULT_THINKING_CONFIG },
       parseThinking: { ...DEFAULT_THINKING_CONFIG },
+      translateThinking: { ...DEFAULT_TRANSLATE_THINKING_CONFIG },
     }
   }
 
@@ -124,16 +174,18 @@ export function upgradeLLMState(persistedState: unknown, version?: number): any 
 
   const chatModel = validateModel(state.chatModel)
   const parseModel = validateModel(state.parseModel)
+  const translateModel = validateModel(state.translateModel)
 
-  function validateThinking(t: any): ThinkingConfig {
-    if (!t || typeof t !== 'object') return { ...DEFAULT_THINKING_CONFIG }
-    const mode = ['default', 'enabled', 'disabled'].includes(t.mode) ? t.mode : DEFAULT_THINKING_CONFIG.mode
-    const effort = ['low', 'medium', 'high'].includes(t.effort) ? t.effort : DEFAULT_THINKING_CONFIG.effort
+  function validateThinking(t: any, fallback: ThinkingConfig = DEFAULT_THINKING_CONFIG): ThinkingConfig {
+    if (!t || typeof t !== 'object') return { ...fallback }
+    const mode = ['default', 'enabled', 'disabled'].includes(t.mode) ? t.mode : fallback.mode
+    const effort = ['low', 'medium', 'high'].includes(t.effort) ? t.effort : fallback.effort
     return { mode, effort }
   }
 
   const chatThinking = validateThinking(state.chatThinking)
   const parseThinking = validateThinking(state.parseThinking)
+  const translateThinking = validateThinking(state.translateThinking, DEFAULT_TRANSLATE_THINKING_CONFIG)
 
   const level = typeof state.level === 'number' ? state.level : 3
 
@@ -142,7 +194,9 @@ export function upgradeLLMState(persistedState: unknown, version?: number): any 
     providers,
     chatModel,
     parseModel,
+    translateModel,
     chatThinking,
     parseThinking,
+    translateThinking,
   }
 }

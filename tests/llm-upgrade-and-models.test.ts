@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { toSDKReasoning, upgradeLLMState } from '../utils/llm'
+import { isProviderConfigured, resolveTranslateConfig, toSDKReasoning, upgradeLLMState } from '../utils/llm'
 import { fetchProviderModels } from '../services/ai/models'
 import type { Provider, ThinkingConfig } from '../types/llm'
 
@@ -121,16 +121,117 @@ describe('LLM Upgrade, Reasoning & Models', () => {
       expect(deepseekProv.models[0]).not.toHaveProperty('temperature')
     })
 
-    it('validates selected models and fills default chatThinking and parseThinking', () => {
+    it('validates selected models and fills default chatThinking, parseThinking, and translateThinking', () => {
       const oldState = {
         chatModel: { providerId: 'openai', id: 'non-existent' },
         parseModel: null,
+        translateModel: { providerId: 'openai', id: 'non-existent' },
       }
       const upgraded = upgradeLLMState(oldState, 2)
       expect(upgraded.chatModel).toBeNull()
       expect(upgraded.parseModel).toBeNull()
+      expect(upgraded.translateModel).toBeNull()
       expect(upgraded.chatThinking).toEqual({ mode: 'default', effort: 'medium' })
       expect(upgraded.parseThinking).toEqual({ mode: 'default', effort: 'medium' })
+      expect(upgraded.translateThinking).toEqual({ mode: 'disabled', effort: 'low' })
+    })
+
+    it('preserves valid translateModel and custom translateThinking on v3 migration', () => {
+      const state = {
+        providers: [
+          {
+            id: 'custom-fast',
+            name: 'Fast Provider',
+            baseUrl: 'https://fast.example/v1',
+            apiKey: 'k',
+            isDefault: false,
+            models: [{ id: 'fast-mini', name: 'Fast Mini', providerId: 'custom-fast' }],
+          },
+        ],
+        translateModel: { providerId: 'custom-fast', id: 'fast-mini', name: 'Fast Mini' },
+        translateThinking: { mode: 'default', effort: 'low' },
+      }
+      const upgraded = upgradeLLMState(state, 3)
+      expect(upgraded.translateModel).toEqual({
+        providerId: 'custom-fast',
+        id: 'fast-mini',
+        name: 'Fast Mini',
+      })
+      expect(upgraded.translateThinking).toEqual({ mode: 'default', effort: 'low' })
+    })
+  })
+
+  describe('resolveTranslateConfig', () => {
+    const configuredFast: Provider = {
+      id: 'fast-prov',
+      name: 'Fast',
+      protocol: 'openai-compatible',
+      baseUrl: 'https://fast.example/v1',
+      apiKey: 'fast-key',
+      models: [{ id: 'fast-mini', name: 'Fast Mini', providerId: 'fast-prov' }],
+    }
+    const unconfiguredFast: Provider = {
+      ...configuredFast,
+      apiKey: '',
+    }
+    const configuredParse: Provider = {
+      id: 'parse-prov',
+      name: 'Parse',
+      protocol: 'openai',
+      baseUrl: '',
+      apiKey: 'parse-key',
+      models: [{ id: 'gpt-parse', name: 'GPT Parse', providerId: 'parse-prov' }],
+    }
+
+    it('uses dedicated translateModel & translateThinking when its provider is configured', () => {
+      expect(isProviderConfigured(configuredFast)).toBe(true)
+      expect(isProviderConfigured(unconfiguredFast)).toBe(false)
+
+      const resolved = resolveTranslateConfig({
+        providers: [configuredFast, configuredParse],
+        translateModel: configuredFast.models[0],
+        translateThinking: { mode: 'disabled', effort: 'low' },
+        parseModel: configuredParse.models[0],
+        parseThinking: { mode: 'enabled', effort: 'high' },
+      })
+
+      expect(resolved.model?.id).toBe('fast-mini')
+      expect(resolved.provider?.id).toBe('fast-prov')
+      expect(resolved.thinking).toEqual({ mode: 'disabled', effort: 'low' })
+    })
+
+    it('falls back to parseModel when translateModel is unset or points to an unconfigured provider', () => {
+      const fromUnset = resolveTranslateConfig({
+        providers: [configuredFast, configuredParse],
+        translateModel: null,
+        translateThinking: { mode: 'disabled', effort: 'low' },
+        parseModel: configuredParse.models[0],
+        parseThinking: { mode: 'enabled', effort: 'high' },
+      })
+      expect(fromUnset.model?.id).toBe('gpt-parse')
+      expect(fromUnset.thinking).toEqual({ mode: 'enabled', effort: 'high' })
+
+      const fromUnconfigured = resolveTranslateConfig({
+        providers: [unconfiguredFast, configuredParse],
+        translateModel: configuredFast.models[0],
+        translateThinking: { mode: 'disabled', effort: 'low' },
+        parseModel: configuredParse.models[0],
+        parseThinking: { mode: 'default', effort: 'medium' },
+      })
+      expect(fromUnconfigured.model?.id).toBe('gpt-parse')
+      expect(fromUnconfigured.provider?.id).toBe('parse-prov')
+    })
+
+    it('returns null model and provider when neither translateModel nor parseModel is usable', () => {
+      const resolved = resolveTranslateConfig({
+        providers: [unconfiguredFast],
+        translateModel: configuredFast.models[0],
+        translateThinking: { mode: 'disabled', effort: 'low' },
+        parseModel: null,
+        parseThinking: { mode: 'default', effort: 'medium' },
+      })
+      expect(resolved.model).toBeNull()
+      expect(resolved.provider).toBeNull()
     })
   })
 

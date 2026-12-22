@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react'
 import { useTranslation } from '@/i18n/useTranslation'
 import { useLLMStore } from '@/store/useLLMStore'
 import type { ReasoningEffort, ThinkingConfig, ThinkingMode } from '@/types/llm'
+import { isProviderConfigured } from '@/utils/llm'
 import MobileSelect, { type MobileSelectGroup } from '../components/MobileSelect'
 import { SectionCard, SubpageHeader } from './SettingsPrimitives'
 
@@ -15,18 +16,20 @@ export default function DefaultModelSubpage({ onBack }: { onBack: () => void }) 
     setChatModel,
     parseModel,
     setParseModel,
+    translateModel,
+    setTranslateModel,
     chatThinking,
     setChatThinking,
     parseThinking,
     setParseThinking,
+    translateThinking,
+    setTranslateThinking,
   } = useLLMStore()
 
-  const configuredProviders = useMemo(() => {
-    return providers.filter(provider => {
-      const needsBaseUrl = !provider.protocol || provider.protocol === 'openai-compatible'
-      return Boolean(provider.apiKey && provider.models.length > 0 && (!needsBaseUrl || provider.baseUrl))
-    })
-  }, [providers])
+  const configuredProviders = useMemo(
+    () => providers.filter(isProviderConfigured),
+    [providers]
+  )
 
   const availableModels = useMemo(
     () => configuredProviders.flatMap(provider => provider.models),
@@ -50,8 +53,9 @@ export default function DefaultModelSubpage({ onBack }: { onBack: () => void }) 
     if (!hasModels) {
       if (chatModel) setChatModel(null)
       if (parseModel) setParseModel(null)
+      if (translateModel) setTranslateModel(null)
     }
-  }, [hasModels, chatModel, parseModel, setChatModel, setParseModel])
+  }, [hasModels, chatModel, parseModel, translateModel, setChatModel, setParseModel, setTranslateModel])
 
   const modeOptions: Array<{ value: ThinkingMode; label: string }> = [
     { value: 'default', label: t('settings.thinkingModeDefault') },
@@ -192,6 +196,41 @@ export default function DefaultModelSubpage({ onBack }: { onBack: () => void }) 
               />
 
               {renderThinkingControls(chatThinking, setChatThinking)}
+            </SectionCard>
+
+            <SectionCard className="space-y-3">
+              <div>
+                <h2 className="text-sm font-semibold">{t('settings.translateModel')}</h2>
+                <p className="text-xs text-[var(--rb-text-secondary)] mt-0.5">
+                  {t('settings.translateModelTooltip')}
+                </p>
+              </div>
+
+              <MobileSelect
+                variant="field"
+                surface="canvas"
+                title={t('settings.translateModel')}
+                placeholder={t('settings.selectTranslateModel')}
+                clearLabel={t('mobileSettings.clearSelection')}
+                value={translateModel ? `${translateModel.providerId}:${translateModel.id}` : ''}
+                onChange={raw => {
+                  if (!raw) {
+                    setTranslateModel(null)
+                    return
+                  }
+                  const found = availableModels.find(m => `${m.providerId}:${m.id}` === raw)
+                  if (found) setTranslateModel(found)
+                }}
+                groups={modelGroups}
+              />
+
+              {translateModel ? (
+                renderThinkingControls(translateThinking, setTranslateThinking)
+              ) : (
+                <p className="text-xs text-[var(--rb-text-secondary)]">
+                  {t('settings.translateFollowAnalyticalHint')}
+                </p>
+              )}
             </SectionCard>
           </>
         )}

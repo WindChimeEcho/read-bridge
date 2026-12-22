@@ -3,16 +3,26 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
+  AimOutlined,
   ArrowLeftOutlined,
+  CloseOutlined,
   CommentOutlined,
+  HistoryOutlined,
   LeftOutlined,
   LoadingOutlined,
   MenuOutlined,
+  PauseOutlined,
+  PlayCircleOutlined,
   RightOutlined,
+  SoundOutlined,
+  StepBackwardOutlined,
+  StepForwardOutlined,
 } from '@ant-design/icons'
+import HighlightedSentence from '@/app/read/components/readArea/HighlightedSentence'
 import { useBook } from '@/hooks/useBook'
 import { useChapterNav } from '@/hooks/useChapterNav'
 import { useReadArea } from '@/hooks/useReadArea'
+import { useReaderTTS } from '@/hooks/useReaderTTS'
 import { useTranslation } from '@/i18n/useTranslation'
 import { useReaderSessionStore } from '@/store/useReaderSessionStore'
 import { useReadingProgressStore } from '@/store/useReadingProgress'
@@ -21,6 +31,7 @@ import { type FontSize, useStyleStore } from '@/store/useStyleStore'
 import type { Book, ReadingProgress } from '@/types/book'
 import MobileAnalysisSheet from './MobileAnalysisSheet'
 import MobileChatSheet from './MobileChatSheet'
+import MobileReadingLogSheet from './MobileReadingLogSheet'
 import MobileTocDrawer from './MobileTocDrawer'
 
 const MOBILE_FONT_CLASSES: Record<FontSize, string> = {
@@ -100,7 +111,7 @@ export default function MobileReader() {
         <button
           type="button"
           onClick={() => router.push('/')}
-          className="h-10 px-5 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold flex items-center gap-2"
+          className="h-10 px-5 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold flex items-center gap-2"
         >
           <ArrowLeftOutlined />
           <span>{t('mobile.backToBookshelf')}</span>
@@ -122,6 +133,9 @@ function MobileReaderContent({
   const { t } = useTranslation()
   const fontSize = useStyleStore(state => state.fontSize)
   const activeSheet = useReaderSessionStore(state => state.activeSheet)
+  const readingLogOpen = useReaderSessionStore(state => state.readingLogOpen)
+  const openReadingLog = useReaderSessionStore(state => state.openReadingLog)
+  const closeReadingLog = useReaderSessionStore(state => state.closeReadingLog)
   const openTocDrawer = useReaderSessionStore(state => state.openTocDrawer)
   const openChatSheet = useReaderSessionStore(state => state.openChatSheet)
 
@@ -155,6 +169,24 @@ function MobileReaderContent({
   const lastScrollTopRef = useRef(0)
   const suppressAutoHideUntilRef = useRef(Date.now() + 500)
 
+  const [ttsBarOpen, setTtsBarOpen] = useState(false)
+  const readerTTS = useReaderTTS({
+    bookId: book.id,
+    chapterIndex: currentChapter,
+    lines,
+    language: book.metadata?.language,
+    scrollLineIntoSafeArea,
+    bottomObstructionPx: ttsBarOpen ? 104 : 24,
+    topInsetPx: headerVisible ? 64 : 20,
+  })
+  const isTTSBarVisible = ttsBarOpen || readerTTS.status !== 'idle'
+  const speedCycle = [0.85, 1.0, 1.25, 1.5, 1.75]
+  const handleCycleSpeed = () => {
+    const idx = speedCycle.findIndex(v => Math.abs(v - readerTTS.speedRatio) < 0.05)
+    const next = speedCycle[(idx + 1) % speedCycle.length]
+    readerTTS.setSpeed(next)
+  }
+
   useEffect(() => {
     setHeaderVisible(true)
     lastScrollTopRef.current = 0
@@ -187,7 +219,12 @@ function MobileReaderContent({
     }
   }
 
-  const bottomPaddingClass = activeSheet === 'analysis' ? 'pb-[90dvh]' : 'pb-16'
+  const bottomPaddingClass =
+    activeSheet === 'analysis'
+      ? 'pb-[90dvh]'
+      : isTTSBarVisible
+        ? 'pb-28'
+        : 'pb-16'
 
   return (
     <div className="h-full w-full relative flex flex-col bg-[var(--rb-bg-canvas)] text-[var(--rb-text-primary)]">
@@ -215,14 +252,44 @@ function MobileReaderContent({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => openChatSheet()}
-            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:bg-[var(--rb-bg-muted)]"
-            aria-label={t('sider.chat')}
-          >
-            <CommentOutlined className="text-base" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (isTTSBarVisible) {
+                  readerTTS.stop()
+                  setTtsBarOpen(false)
+                } else {
+                  setTtsBarOpen(true)
+                  void readerTTS.togglePlayPause()
+                }
+              }}
+              className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:bg-[var(--rb-bg-muted)] ${
+                isTTSBarVisible ? 'text-[var(--rb-accent)]' : 'text-[var(--rb-text-secondary)]'
+              }`}
+              aria-label={t('readerTts.listen')}
+            >
+              <SoundOutlined className="text-base" />
+            </button>
+
+            <button
+              type="button"
+              onClick={openReadingLog}
+              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-[var(--rb-text-secondary)] active:bg-[var(--rb-bg-muted)]"
+              aria-label={t('readingLog.modalTitle')}
+            >
+              <HistoryOutlined className="text-base" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openChatSheet()}
+              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:bg-[var(--rb-bg-muted)]"
+              aria-label={t('sider.chat')}
+            >
+              <CommentOutlined className="text-base" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -244,23 +311,38 @@ function MobileReaderContent({
             <div className={`${MOBILE_FONT_CLASSES[fontSize]} rb-serif space-y-1.5`}>
               {lines.map((sentence, index) => {
                 if (!sentence) {
-                  return <div key={index} className="h-3" />
+                  return <div key={index} ref={el => setLineRef(el, index)} className="h-3" />
                 }
                 const isSelected = selectedLineIndex === index
+                const isTTSSpeakingLine = readerTTS.activeLineSet.has(index)
                 return (
                   <div
                     key={index}
                     ref={el => setLineRef(el, index)}
                     onClick={() => {
-                      void onSelectSentence(index, { openSheet: true })
+                      if (isTTSBarVisible) {
+                        void readerTTS.playFromLine(index)
+                      } else {
+                        void onSelectSentence(index, { openSheet: true })
+                      }
                     }}
                     className={`px-2.5 py-1.5 rounded-xl cursor-pointer transition-colors ${
-                      isSelected
-                        ? 'bg-[var(--rb-highlight-bg)]'
-                        : 'active:bg-[var(--rb-highlight-bg)]/55'
+                      isTTSSpeakingLine
+                        ? 'bg-[var(--rb-tts-sentence-bg)]'
+                        : isSelected
+                          ? 'bg-[var(--rb-highlight-bg)]'
+                          : 'active:bg-[var(--rb-highlight-bg)]/55'
                     }`}
                   >
-                    {sentence}
+                    <HighlightedSentence
+                      sentence={sentence}
+                      lineIndex={index}
+                      activeWordRange={
+                        readerTTS.activeWordRange?.lineIndex === index
+                          ? readerTTS.activeWordRange
+                          : null
+                      }
+                    />
                   </div>
                 )
               })}
@@ -303,13 +385,111 @@ function MobileReaderContent({
         )}
       </div>
 
+      {isTTSBarVisible && (
+        <div className="fixed bottom-0 left-0 right-0 z-20 pb-safe border-t border-[var(--rb-border)] bg-[var(--rb-bg-chrome)]/95 backdrop-blur px-3 py-2">
+          {readerTTS.errorMessage && (
+            <div className="mb-1.5 px-2.5 py-1 rounded-lg bg-red-500/10 text-[11px] text-red-600 dark:text-red-300 leading-snug">
+              {readerTTS.isLocalNetworkAccessHint
+                ? t('readerTts.localNetworkAccessHint')
+                : readerTTS.errorMessage}
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={readerTTS.totalUnits === 0 || readerTTS.currentUnitIndex <= 0}
+                onClick={() => {
+                  void readerTTS.prevUnit()
+                }}
+                className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-35 active:bg-[var(--rb-bg-muted)]"
+                aria-label={t('readerTts.prevSentence')}
+              >
+                <StepBackwardOutlined className="text-sm" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void readerTTS.togglePlayPause()
+                }}
+                className="w-9 h-9 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] flex items-center justify-center active:opacity-90"
+                aria-label={readerTTS.status === 'playing' ? t('readerTts.pause') : t('readerTts.play')}
+              >
+                {readerTTS.status === 'loading' ? (
+                  <LoadingOutlined spin className="text-base" />
+                ) : readerTTS.status === 'playing' ? (
+                  <PauseOutlined className="text-base" />
+                ) : (
+                  <PlayCircleOutlined className="text-base" />
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={readerTTS.totalUnits === 0 || readerTTS.currentUnitIndex >= readerTTS.totalUnits - 1}
+                onClick={() => {
+                  void readerTTS.nextUnit()
+                }}
+                className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-35 active:bg-[var(--rb-bg-muted)]"
+                aria-label={t('readerTts.nextSentence')}
+              >
+                <StepForwardOutlined className="text-sm" />
+              </button>
+              <span className="ml-1 text-[11px] tabular-nums text-[var(--rb-text-secondary)]">
+                {readerTTS.currentUnitIndex >= 0 ? readerTTS.currentUnitIndex + 1 : 0}/{readerTTS.totalUnits}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleCycleSpeed}
+                className="h-7 px-2 rounded-full border border-[var(--rb-border)] bg-[var(--rb-bg-surface)] text-[11px] font-semibold tabular-nums"
+              >
+                {readerTTS.speedRatio.toFixed(2).replace(/\.00$/, '.0')}x
+              </button>
+              <button
+                type="button"
+                onClick={readerTTS.toggleAutoScrollFollow}
+                className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                  readerTTS.autoScrollFollow
+                    ? 'bg-[var(--rb-highlight-bg)] text-[var(--rb-accent)]'
+                    : 'text-[var(--rb-text-secondary)]'
+                }`}
+                aria-label={t('readerTts.autoScroll')}
+              >
+                <AimOutlined className="text-sm" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  readerTTS.stop()
+                  setTtsBarOpen(false)
+                }}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--rb-text-secondary)] active:bg-[var(--rb-bg-muted)]"
+                aria-label={t('readerTts.stop')}
+              >
+                <CloseOutlined className="text-xs" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <MobileTocDrawer
         book={book}
         currentChapter={currentChapter}
         bookmarks={bookmarks}
+        onOpenReadingLog={openReadingLog}
         onSelectChapter={index => goToChapter(index, 0)}
         onSelectBookmark={bookmark => jumpToBookmark(bookmark)}
         onDeleteBookmark={deleteBookmark}
+      />
+
+      <MobileReadingLogSheet
+        open={readingLogOpen}
+        onClose={closeReadingLog}
+        book={book}
+        readingProgress={readingProgress}
       />
 
       <MobileAnalysisSheet />

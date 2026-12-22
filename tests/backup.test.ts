@@ -109,6 +109,15 @@ function makeSettings(apiKey = 'sk-secret-key'): BackupSettingsPayload {
       ttsProvider: 'system',
       ttsConfig: {
         system: { voiceType: 'Google US English', speedRatio: 1.2 },
+        custom_openai: {
+          baseUrl: 'http://127.0.0.1:8880',
+          apiKey: 'tts-secret-key',
+          model: 'kokoro',
+          voice: 'af_heart',
+          speedRatio: 1.1,
+          enableWordTimestamps: true,
+          responseFormat: 'mp3',
+        },
         volcengine: { voiceType: '', speedRatio: 1.0, appid: 'volc-app', token: 'volc-tok' },
       },
       ttsGlobalConfig: { autoSentenceTTS: true, autoWordTTS: false },
@@ -247,6 +256,7 @@ describe('BackupService (.rbk export, inspect, import)', () => {
     const parsed = parseBackupArchive(bytes)
     expect(parsed.manifest.includeApiKeys).toBe(false)
     expect(parsed.settings?.llm?.providers[0].apiKey).toBe('')
+    expect(parsed.settings?.tts?.ttsConfig.custom_openai?.apiKey).toBe('')
     expect(parsed.settings?.tts?.ttsConfig.volcengine.appid).toBe('')
     expect(parsed.settings?.tts?.ttsConfig.volcengine.token).toBe('')
 
@@ -255,6 +265,7 @@ describe('BackupService (.rbk export, inspect, import)', () => {
     await applyBackupArchive(parsed, 'overwrite', driver)
 
     expect(state.settings.llm?.providers[0].apiKey).toBe('sk-local-existing')
+    expect(state.settings.tts?.ttsConfig.custom_openai?.apiKey).toBe('tts-secret-key')
     expect(state.settings.tts?.ttsConfig.volcengine.appid).toBe('volc-app')
     expect(state.settings.tts?.ttsConfig.volcengine.token).toBe('volc-tok')
   })
@@ -321,5 +332,127 @@ describe('BackupService (.rbk export, inspect, import)', () => {
       'manifest.json': strToU8(JSON.stringify({ formatVersion: 99, exportType: 'full' })),
     })
     expect(() => parseBackupArchive(badVersionZip)).toThrow(/Unsupported backup formatVersion/i)
+  })
+
+  it('round-trips translateModel & translateThinking and handles overwrite, skip, and legacy backups cleanly', async () => {
+    const fastModel = { id: 'gpt-4o-mini', name: 'GPT-4o Mini', providerId: 'openai' }
+    const incomingWithTranslate = makeSettings('sk-incoming')
+    incomingWithTranslate.llm!.translateModel = fastModel
+    incomingWithTranslate.llm!.translateThinking = { mode: 'disabled', effort: 'low' }
+
+    const bytesWithTranslate = buildFullBackupArchive(
+      {
+        books: [],
+        progressList: [],
+        bookmarksByBook: {},
+        histories: [],
+        settings: incomingWithTranslate,
+      },
+      { includeApiKeys: false }
+    )
+    const parsedWithTranslate = parseBackupArchive(bytesWithTranslate)
+    expect(parsedWithTranslate.settings?.llm?.translateModel).toEqual(fastModel)
+    expect(parsedWithTranslate.settings?.llm?.translateThinking).toEqual({ mode: 'disabled', effort: 'low' })
+
+    // 1) Skip strategy preserves local translateModel & translateThinking when already set
+    const localCustom = makeSettings('sk-local')
+    localCustom.llm!.translateModel = { id: 'local-fast', name: 'Local Fast', providerId: 'openai' }
+    localCustom.llm!.translateThinking = { mode: 'default', effort: 'medium' }
+    const skipEnv = createMemoryDriver({ settings: localCustom })
+    await applyBackupArchive(parsedWithTranslate, 'skip', skipEnv.driver)
+    expect(skipEnv.state.settings.llm?.translateModel?.id).toBe('local-fast')
+    expect(skipEnv.state.settings.llm?.translateThinking).toEqual({ mode: 'default', effort: 'medium' })
+
+    // 2) Overwrite with explicit null clears local translateModel (follow analytical model)
+    const incomingNullTranslate = makeSettings('sk-incoming')
+    incomingNullTranslate.llm!.translateModel = null
+    const parsedNullTranslate = parseBackupArchive(
+      buildFullBackupArchive(
+        {
+          books: [],
+          progressList: [],
+          bookmarksByBook: {},
+          histories: [],
+          settings: incomingNullTranslate,
+        },
+        { includeApiKeys: false }
+      )
+    )
+    const overwriteNullEnv = createMemoryDriver({ settings: localCustom })
+    await applyBackupArchive(parsedNullTranslate, 'overwrite', overwriteNullEnv.driver)
+    expect(overwriteNullEnv.state.settings.llm?.translateModel).toBeNull()
+
+    // 3) Legacy backup without translateModel / translateThinking preserves local values on overwrite
+    const legacyIncoming = makeSettings('sk-legacy')
+    delete legacyIncoming.llm!.translateModel
+    delete legacyIncoming.llm!.translateThinking
+    const parsedLegacy = parseBackupArchive(
+      buildFullBackupArchive(
+        {
+          books: [],
+          progressList: [],
+          bookmarksByBook: {},
+          histories: [],
+          settings: legacyIncoming,
+        },
+        { includeApiKeys: false }
+      )
+    )
+    const legacyOverwriteEnv = createMemoryDriver({ settings: localCustom })
+    await applyBackupArchive(parsedLegacy, 'overwrite', legacyOverwriteEnv.driver)
+    expect(legacyOverwriteEnv.state.settings.llm?.translateModel?.id).toBe('local-fast')
+    expect(legacyOverwriteEnv.state.settings.llm?.translateThinking).toEqual({ mode: 'default', effort: 'medium' })
+  })
+
+  it('round-trips autoSelectionTTS and preserves local value on skip or legacy backup overwrite', async () => {
+    const incomingWithAutoSelect = makeSettings('sk-in')
+    incomingWithAutoSelect.tts!.ttsGlobalConfig.autoSelectionTTS = true
+
+    const parsedWithFlag = parseBackupArchive(
+      buildFullBackupArchive(
+        {
+          books: [],
+          progressList: [],
+          bookmarksByBook: {},
+          histories: [],
+          settings: incomingWithAutoSelect,
+        },
+        { includeApiKeys: false }
+      )
+    )
+    expect(parsedWithFlag.settings?.tts?.ttsGlobalConfig.autoSelectionTTS).toBe(true)
+
+    // 1) Overwrite applies incoming autoSelectionTTS
+    const localDisabled = makeSettings('sk-local')
+    localDisabled.tts!.ttsGlobalConfig.autoSelectionTTS = false
+    const overwriteEnv = createMemoryDriver({ settings: localDisabled })
+    await applyBackupArchive(parsedWithFlag, 'overwrite', overwriteEnv.driver)
+    expect(overwriteEnv.state.settings.tts?.ttsGlobalConfig.autoSelectionTTS).toBe(true)
+
+    // 2) Skip preserves local autoSelectionTTS
+    const skipEnv = createMemoryDriver({ settings: localDisabled })
+    await applyBackupArchive(parsedWithFlag, 'skip', skipEnv.driver)
+    expect(skipEnv.state.settings.tts?.ttsGlobalConfig.autoSelectionTTS).toBe(false)
+
+    // 3) Legacy backup omitting autoSelectionTTS preserves local true on overwrite
+    const legacyTtsIncoming = makeSettings('sk-legacy')
+    delete legacyTtsIncoming.tts!.ttsGlobalConfig.autoSelectionTTS
+    const parsedLegacy = parseBackupArchive(
+      buildFullBackupArchive(
+        {
+          books: [],
+          progressList: [],
+          bookmarksByBook: {},
+          histories: [],
+          settings: legacyTtsIncoming,
+        },
+        { includeApiKeys: false }
+      )
+    )
+    const localEnabled = makeSettings('sk-local')
+    localEnabled.tts!.ttsGlobalConfig.autoSelectionTTS = true
+    const legacyEnv = createMemoryDriver({ settings: localEnabled })
+    await applyBackupArchive(parsedLegacy, 'overwrite', legacyEnv.driver)
+    expect(legacyEnv.state.settings.tts?.ttsGlobalConfig.autoSelectionTTS).toBe(true)
   })
 })

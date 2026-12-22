@@ -8,6 +8,8 @@ import { createTTSController } from '@/services/ttsService'
 import { useLLMStore } from '@/store/useLLMStore'
 import { useOutputOptions } from '@/store/useOutputOptions'
 import { useReaderSessionStore } from '@/store/useReaderSessionStore'
+import { useReadingLogStore } from '@/store/useReadingLogStore'
+import { useReadingProgressStore } from '@/store/useReadingProgress'
 import { useTTSStore } from '@/store/useTTSStore'
 
 export function useWordLookup(sentenceOverride?: string) {
@@ -15,9 +17,14 @@ export function useWordLookup(sentenceOverride?: string) {
   const { parseModel, parseThinking, providers } = useLLMStore()
   const { ttsProvider, ttsConfig, ttsGlobalConfig } = useTTSStore()
   const selectedWord = useReaderSessionStore(state => state.selectedWord)
+  const selectedWordContext = useReaderSessionStore(state => state.selectedWordContext)
+  const selectedWordLineIndex = useReaderSessionStore(state => state.selectedWordLineIndex)
+  const selectedWordSource = useReaderSessionStore(state => state.selectedWordSource)
   const selectedSentenceText = useReaderSessionStore(state => state.selectedSentenceText)
+  const wordLookupSeq = useReaderSessionStore(state => state.wordLookupSeq)
   const selectWordInSentence = useReaderSessionStore(state => state.selectWordInSentence)
   const clearWordSelection = useReaderSessionStore(state => state.clearWordSelection)
+  const readingProgress = useReadingProgressStore(state => state.readingProgress)
 
   const effectiveSentence = sentenceOverride ?? selectedSentenceText
 
@@ -29,8 +36,9 @@ export function useWordLookup(sentenceOverride?: string) {
 
   const wordControllerRef = useRef<AbortController | null>(null)
   const wordRequestIdRef = useRef(0)
-  const currentWordRef = useRef('')
+  const currentLookupKeyRef = useRef('')
   const hasErrorRef = useRef(false)
+  const lastHandledSeqRef = useRef(0)
 
   const parseProvider = useMemo(
     () => findModelProvider(providers, parseModel),
@@ -72,34 +80,53 @@ export function useWordLookup(sentenceOverride?: string) {
   useEffect(() => {
     if (!selectedWord) {
       abortWordLookup()
-      currentWordRef.current = ''
+      currentLookupKeyRef.current = ''
       hasErrorRef.current = false
+      if (wordLookupSeq === 0) {
+        lastHandledSeqRef.current = 0
+      }
       setWordDetails('')
       setWordReasoning('')
       setLoading(false)
       setError(null)
     }
-  }, [selectedWord, abortWordLookup])
+  }, [selectedWord, wordLookupSeq, abortWordLookup])
 
-  const lookupWord = useCallback(async (targetWord: string) => {
+  const executeLookup = useCallback(async (targetWord: string, contextSentence: string) => {
     const trimmed = targetWord.trim()
     if (!trimmed) return
 
-    selectWordInSentence(trimmed)
+    const trimmedContext = contextSentence.trim()
+    const lookupKey = JSON.stringify([
+      trimmed,
+      trimmedContext,
+      parseProvider?.id ?? '',
+      parseModel?.id ?? '',
+      wordOption.id,
+      wordOption.rulePrompt,
+    ])
 
     if (ttsGlobalConfig.autoWordTTS) {
       void ttsController.speak(trimmed)
     }
 
-    if (currentWordRef.current === trimmed && !hasErrorRef.current) {
+    if (currentLookupKeyRef.current === lookupKey && !hasErrorRef.current) {
       return
     }
 
-    currentWordRef.current = trimmed
-    hasErrorRef.current = false
-    setWordDetails('')
-    setWordReasoning('')
-    setError(null)
+    if (readingProgress.bookId) {
+      const chapterIndex = readingProgress.currentLocation.chapterIndex
+      void useReadingLogStore.getState().recordEvent({
+        bookId: readingProgress.bookId,
+        chapterIndex,
+        chapterTitle: useReadingLogStore.getState().getChapterTitle(readingProgress.bookId, chapterIndex),
+        lineIndex: selectedWordLineIndex ?? readingProgress.currentLocation.lineIndex ?? null,
+        type: 'word_lookup',
+        source: selectedWordSource,
+        text: trimmed,
+        contextSentence: trimmedContext,
+      })
+    }
 
     abortWordLookup()
     const controller = new AbortController()
@@ -107,9 +134,19 @@ export function useWordLookup(sentenceOverride?: string) {
     const requestId = wordRequestIdRef.current
 
     if (!parseModel || !parseProvider) {
+      currentLookupKeyRef.current = ''
+      setWordDetails('')
+      setWordReasoning('')
+      setError(null)
       setLoading(false)
       return
     }
+
+    currentLookupKeyRef.current = lookupKey
+    hasErrorRef.current = false
+    setWordDetails('')
+    setWordReasoning('')
+    setError(null)
 
     setLoading(true)
     try {
@@ -118,7 +155,7 @@ export function useWordLookup(sentenceOverride?: string) {
         model: parseModel,
         outputType: 'MD',
         instructions: assemblePrompt(wordOption.rulePrompt, OUTPUT_PROMPT.MD_WORD),
-        messages: [{ role: 'user', content: `word: ${trimmed}\nsentence: ${effectiveSentence}` }],
+        messages: [{ role: 'user', content: `word: ${trimmed}\nsentence: ${trimmedContext}` }],
         thinking: parseThinking,
         abortSignal: controller.signal,
         onResult: result => {
@@ -145,15 +182,36 @@ export function useWordLookup(sentenceOverride?: string) {
     }
   }, [
     abortWordLookup,
-    effectiveSentence,
     parseModel,
     parseProvider,
     parseThinking,
-    selectWordInSentence,
+    readingProgress.bookId,
+    readingProgress.currentLocation.chapterIndex,
+    readingProgress.currentLocation.lineIndex,
+    selectedWordLineIndex,
+    selectedWordSource,
     ttsController,
     ttsGlobalConfig.autoWordTTS,
+    wordOption.id,
     wordOption.rulePrompt,
   ])
+
+  useEffect(() => {
+    if (wordLookupSeq === 0 || !selectedWord) return
+    if (lastHandledSeqRef.current === wordLookupSeq) return
+    lastHandledSeqRef.current = wordLookupSeq
+
+    const contextSentence = selectedWordContext || effectiveSentence
+    void executeLookup(selectedWord, contextSentence)
+    // Intentionally react to explicit word lookup sequence updates
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wordLookupSeq])
+
+  const lookupWord = useCallback((targetWord: string, contextOverride?: string) => {
+    const trimmed = targetWord.trim()
+    if (!trimmed) return
+    selectWordInSentence(trimmed, contextOverride ?? effectiveSentence)
+  }, [effectiveSentence, selectWordInSentence])
 
   const speakWord = useCallback((wordOverride?: string) => {
     const target = wordOverride ?? selectedWord

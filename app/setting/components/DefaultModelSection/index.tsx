@@ -4,6 +4,7 @@ import { useEffect, useMemo, useCallback } from "react";
 import Card from "../Card";
 import { useTranslation } from "@/i18n/useTranslation";
 import { ThinkingMode, ReasoningEffort } from "@/types/llm";
+import { isProviderConfigured } from "@/utils/llm";
 
 export default function DefaultModelSection() {
   const { t } = useTranslation();
@@ -12,19 +13,20 @@ export default function DefaultModelSection() {
     setChatModel,
     parseModel,
     setParseModel,
+    translateModel,
+    setTranslateModel,
     providers,
     chatThinking,
     setChatThinking,
     parseThinking,
-    setParseThinking
+    setParseThinking,
+    translateThinking,
+    setTranslateThinking,
   } = useLLMStore();
   const [form] = Form.useForm();
 
   const configuredProviders = useMemo(() => {
-    return providers.filter(provider => {
-      const needsBaseUrl = !provider.protocol || provider.protocol === 'openai-compatible'
-      return provider.apiKey && provider.models.length > 0 && (!needsBaseUrl || provider.baseUrl)
-    });
+    return providers.filter(isProviderConfigured);
   }, [providers]);
 
   const hasModels = configuredProviders.length > 0;
@@ -55,18 +57,37 @@ export default function DefaultModelSection() {
         setParseModel(null);
       }
 
+      if (translateModel) {
+        setTranslateModel(null);
+      }
+
       form.resetFields();
     } else {
       form.setFieldsValue({
         chatModel: chatModel ? `${chatModel.providerId}:${chatModel.id}` : undefined,
         parseModel: parseModel ? `${parseModel.providerId}:${parseModel.id}` : undefined,
+        translateModel: translateModel ? `${translateModel.providerId}:${translateModel.id}` : undefined,
         chatThinkingMode: chatThinking.mode,
         chatThinkingEffort: chatThinking.effort,
         parseThinkingMode: parseThinking.mode,
         parseThinkingEffort: parseThinking.effort,
+        translateThinkingMode: translateThinking.mode,
+        translateThinkingEffort: translateThinking.effort,
       });
     }
-  }, [chatModel, parseModel, chatThinking, parseThinking, hasModels, form, setChatModel, setParseModel]);
+  }, [
+    chatModel,
+    parseModel,
+    translateModel,
+    chatThinking,
+    parseThinking,
+    translateThinking,
+    hasModels,
+    form,
+    setChatModel,
+    setParseModel,
+    setTranslateModel,
+  ]);
 
   const handleChatModelChange = useCallback((modelKey: string) => {
     const selectedModel = availableModels.find(model => `${model.providerId}:${model.id}` === modelKey);
@@ -82,6 +103,17 @@ export default function DefaultModelSection() {
     }
   }, [availableModels, setParseModel]);
 
+  const handleTranslateModelChange = useCallback((modelKey: string) => {
+    if (!modelKey) {
+      setTranslateModel(null);
+      return;
+    }
+    const selectedModel = availableModels.find(model => `${model.providerId}:${model.id}` === modelKey);
+    if (selectedModel) {
+      setTranslateModel(selectedModel);
+    }
+  }, [availableModels, setTranslateModel]);
+
   const handleClearChatModel = useCallback(() => {
     setChatModel(null);
     form.setFieldValue('chatModel', undefined);
@@ -91,6 +123,11 @@ export default function DefaultModelSection() {
     setParseModel(null);
     form.setFieldValue('parseModel', undefined);
   }, [setParseModel, form]);
+
+  const handleClearTranslateModel = useCallback(() => {
+    setTranslateModel(null);
+    form.setFieldValue('translateModel', undefined);
+  }, [setTranslateModel, form]);
 
   const handleChatThinkingModeChange = useCallback((mode: ThinkingMode) => {
     setChatThinking({ ...chatThinking, mode });
@@ -107,6 +144,14 @@ export default function DefaultModelSection() {
   const handleParseThinkingEffortChange = useCallback((effort: ReasoningEffort) => {
     setParseThinking({ ...parseThinking, effort });
   }, [parseThinking, setParseThinking]);
+
+  const handleTranslateThinkingModeChange = useCallback((mode: ThinkingMode) => {
+    setTranslateThinking({ ...translateThinking, mode });
+  }, [translateThinking, setTranslateThinking]);
+
+  const handleTranslateThinkingEffortChange = useCallback((effort: ReasoningEffort) => {
+    setTranslateThinking({ ...translateThinking, effort });
+  }, [translateThinking, setTranslateThinking]);
 
   const thinkingModeOptions = [
     { value: 'default', label: t('settings.thinkingModeDefault') },
@@ -221,6 +266,58 @@ export default function DefaultModelSection() {
               )}
             </Form.Item>
           </div>
+
+          <Form.Item
+            name="translateModel"
+            label={t('settings.translateModel')}
+            tooltip={t('settings.translateModelTooltip')}
+            extra={!translateModel ? t('settings.translateFollowAnalyticalHint') : undefined}
+          >
+            <Select
+              placeholder={t('settings.selectTranslateModel')}
+              style={{ width: '100%' }}
+              onChange={handleTranslateModelChange}
+              onClear={handleClearTranslateModel}
+              allowClear
+              disabled={!hasModels}
+              options={availableModelsGrouped}
+              optionFilterProp="label"
+            />
+          </Form.Item>
+
+          {translateModel && (
+            <div className="flex gap-4">
+              <Form.Item
+                name="translateThinkingMode"
+                label={t('settings.thinkingMode')}
+                tooltip={t('settings.thinkingModeTooltip')}
+                className="flex-1"
+              >
+                <Select
+                  options={thinkingModeOptions}
+                  onChange={handleTranslateThinkingModeChange}
+                />
+              </Form.Item>
+              <Form.Item
+                noStyle
+                shouldUpdate={(prev, curr) => prev.translateThinkingMode !== curr.translateThinkingMode}
+              >
+                {({ getFieldValue }) => getFieldValue('translateThinkingMode') === 'enabled' && (
+                  <Form.Item
+                    name="translateThinkingEffort"
+                    label={t('settings.reasoningEffort')}
+                    tooltip={t('settings.reasoningEffortTooltip')}
+                    className="flex-1"
+                  >
+                    <Select
+                      options={reasoningEffortOptions}
+                      onChange={handleTranslateThinkingEffortChange}
+                    />
+                  </Form.Item>
+                )}
+              </Form.Item>
+            </div>
+          )}
         </Form>
       ) : (
         <Empty

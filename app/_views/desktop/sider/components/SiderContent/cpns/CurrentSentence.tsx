@@ -3,6 +3,7 @@ import { EditOutlined, DoubleRightOutlined, StarOutlined, StarFilled } from "@an
 import nlp from "compromise";
 import { useCallback, useMemo, useState, useRef, useEffect } from "react";
 import { useTranslation } from "@/i18n/useTranslation";
+import { cleanLookupToken } from "@/services/ReadingLogService";
 import { useStyleStore } from "@/store/useStyleStore";
 import { TextAreaRef } from "antd/es/input/TextArea";
 import { useBookmarkStore } from "@/store/useBookmarkStore";
@@ -146,7 +147,7 @@ export default function CurrentSentence({ sentence, handleWord, onEditComplete, 
               key={i}
               className={`${getChunkColor(term.terms[0].chunk)} hover:underline cursor-pointer text-base`}
               onClick={() => {
-                handleWord(term.text)
+                handleWord(cleanLookupToken(term.text))
               }}
             >
               {term.text}{' '}

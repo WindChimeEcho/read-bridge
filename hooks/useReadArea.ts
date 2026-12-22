@@ -3,8 +3,26 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import db from '@/services/DB'
 import { useReaderSessionStore } from '@/store/useReaderSessionStore'
+import { useReadingLogStore } from '@/store/useReadingLogStore'
 import { useReadingProgressStore } from '@/store/useReadingProgress'
 import type { Book, ReadingProgress } from '@/types/book'
+
+function findNearestRegisteredIndex(
+  elements: Map<number, HTMLElement>,
+  middle: number,
+  lower: number,
+  upper: number
+): number {
+  if (elements.has(middle)) return middle
+  const maxStep = Math.max(middle - lower, upper - middle)
+  for (let step = 1; step <= maxStep; step += 1) {
+    const left = middle - step
+    if (left >= lower && elements.has(left)) return left
+    const right = middle + step
+    if (right <= upper && elements.has(right)) return right
+  }
+  return -1
+}
 
 export function findFirstVisibleLine(
   lines: string[],
@@ -18,14 +36,17 @@ export function findFirstVisibleLine(
 
   while (lower <= upper) {
     const middle = Math.floor((lower + upper) / 2)
-    const element = elements.get(middle)
+    const probe = findNearestRegisteredIndex(elements, middle, lower, upper)
+    if (probe === -1) break
+
+    const element = elements.get(probe)
     if (!element) break
 
     if (element.getBoundingClientRect().bottom >= viewportTop) {
-      firstVisible = middle
-      upper = middle - 1
+      firstVisible = probe
+      upper = probe - 1
     } else {
-      lower = middle + 1
+      lower = probe + 1
     }
   }
 
@@ -38,6 +59,31 @@ export function findFirstVisibleLine(
   }
 
   return Infinity
+}
+
+export function findVisibleLineRange(
+  lines: string[],
+  elements: Map<number, HTMLElement>,
+  viewportTop: number,
+  viewportBottom: number
+): { firstVisible: number; lastVisible: number } {
+  const firstVisible = findFirstVisibleLine(lines, elements, viewportTop, viewportBottom)
+  if (firstVisible === Infinity) {
+    return { firstVisible: Infinity, lastVisible: -1 }
+  }
+
+  let lastVisible = firstVisible
+  for (let index = firstVisible; index < lines.length; index += 1) {
+    const element = elements.get(index)
+    if (!element) continue
+    const rect = element.getBoundingClientRect()
+    if (rect.top > viewportBottom) break
+    if (lines[index] && rect.bottom >= viewportTop) {
+      lastVisible = index
+    }
+  }
+
+  return { firstVisible, lastVisible }
 }
 
 export function useReadArea(book: Book, readingProgress: ReadingProgress) {
@@ -56,19 +102,60 @@ export function useReadArea(book: Book, readingProgress: ReadingProgress) {
     return readingProgress.sentenceChapters[chapterIndex] ?? []
   }, [readingProgress.sentenceChapters, chapterIndex])
 
+  const hasLines = lines.length > 0
   const selectedLineIndex = sessionSelectedLineIndex ?? readingProgress.currentLocation.lineIndex
 
   const containerRef = useRef<HTMLDivElement>(null)
   const lineRefsMap = useRef<Map<number, HTMLDivElement>>(new Map())
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const latestLineIndexRef = useRef(readingProgress.currentLocation.lineIndex)
+  const linesRef = useRef(lines)
   const lastRestoredKeyRef = useRef('')
+  const programmaticScrollUntilRef = useRef(0)
 
   latestLineIndexRef.current = readingProgress.currentLocation.lineIndex
+  linesRef.current = lines
+
+  const captureCurrentViewportRange = useCallback((targetBookId: string, targetChapterIndex: number) => {
+    const container = containerRef.current
+    if (!container) return
+    const rect = container.getBoundingClientRect()
+    const { firstVisible, lastVisible } = findVisibleLineRange(
+      linesRef.current,
+      lineRefsMap.current,
+      rect.top + 10,
+      rect.bottom
+    )
+    if (firstVisible !== Infinity && lastVisible >= firstVisible) {
+      useReadingLogStore.getState().updateReadRange(
+        targetBookId,
+        targetChapterIndex,
+        firstVisible,
+        lastVisible
+      )
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!book.id || !hasLines) return
+    const logStore = useReadingLogStore.getState()
+    const initialLine = latestLineIndexRef.current ?? 0
+    logStore.setActiveChapterTitle(book.id, chapterIndex, title)
+    logStore.updateReadRange(book.id, chapterIndex, initialLine, initialLine)
+    void logStore.recordEvent({
+      bookId: book.id,
+      chapterIndex,
+      chapterTitle: title,
+      lineIndex: initialLine,
+      type: 'chapter_enter',
+      source: 'navigation',
+      text: title || `Chapter ${chapterIndex + 1}`,
+    })
+  }, [book.id, chapterIndex, title, hasLines])
 
   useEffect(() => {
     const container = containerRef.current
-    if (!container || lines.length === 0) return
+    if (!container || !hasLines) return
 
     const restoreKey = `${book.id}:${chapterIndex}:${jumpSeq}`
     if (lastRestoredKeyRef.current === restoreKey) return
@@ -76,19 +163,33 @@ export function useReadArea(book: Book, readingProgress: ReadingProgress) {
 
     const savedLineIndex = latestLineIndexRef.current
     if (savedLineIndex !== undefined && savedLineIndex !== Infinity && savedLineIndex > 0) {
+      // Suppress intermediate scroll events until instant restore completes
+      programmaticScrollUntilRef.current = Date.now() + 400
+      let captureTimer: ReturnType<typeof setTimeout> | null = null
       const timer = setTimeout(() => {
         const lineElement = lineRefsMap.current.get(savedLineIndex)
         if (lineElement) {
-          lineElement.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          lineElement.scrollIntoView({ behavior: 'auto', block: 'start' })
         } else {
-          container.scrollTo({ top: 0, behavior: 'smooth' })
+          container.scrollTo({ top: 0, behavior: 'auto' })
         }
+        captureTimer = setTimeout(() => {
+          captureCurrentViewportRange(book.id, chapterIndex)
+        }, 80)
       }, 100)
-      return () => clearTimeout(timer)
+      return () => {
+        clearTimeout(timer)
+        if (captureTimer) clearTimeout(captureTimer)
+      }
     }
 
-    container.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [book.id, chapterIndex, jumpSeq, lines])
+    programmaticScrollUntilRef.current = Date.now() + 250
+    container.scrollTo({ top: 0, behavior: 'auto' })
+    const timer = setTimeout(() => {
+      captureCurrentViewportRange(book.id, chapterIndex)
+    }, 120)
+    return () => clearTimeout(timer)
+  }, [book.id, chapterIndex, jumpSeq, hasLines, captureCurrentViewportRange])
 
   useEffect(() => {
     const container = containerRef.current
@@ -100,20 +201,30 @@ export function useReadArea(book: Book, readingProgress: ReadingProgress) {
       }
 
       scrollTimeoutRef.current = setTimeout(() => {
+        if (Date.now() < programmaticScrollUntilRef.current) {
+          return
+        }
+
         const containerRect = container.getBoundingClientRect()
         const containerTop = containerRect.top + 10
 
-        const visibleLineIndex = findFirstVisibleLine(
-          lines,
+        const { firstVisible, lastVisible } = findVisibleLineRange(
+          linesRef.current,
           lineRefsMap.current,
           containerTop,
           containerRect.bottom
         )
 
-        if (visibleLineIndex !== Infinity && visibleLineIndex >= 0) {
+        if (firstVisible !== Infinity && firstVisible >= 0) {
+          useReadingLogStore.getState().updateReadRange(
+            book.id,
+            chapterIndex,
+            firstVisible,
+            Math.max(firstVisible, lastVisible)
+          )
           void db.updateCurrentLocation(book.id, {
             chapterIndex,
-            lineIndex: visibleLineIndex,
+            lineIndex: firstVisible,
           })
         }
       }, 300)
@@ -126,7 +237,7 @@ export function useReadArea(book: Book, readingProgress: ReadingProgress) {
         clearTimeout(scrollTimeoutRef.current)
       }
     }
-  }, [book.id, chapterIndex, lines])
+  }, [book.id, chapterIndex])
 
   const setLineRef = useCallback((element: HTMLDivElement | null, index: number) => {
     if (element) {
@@ -142,6 +253,7 @@ export function useReadArea(book: Book, readingProgress: ReadingProgress) {
   ) => {
     const sentenceText = lines[index] ?? ''
     selectSentence(index, sentenceText, options?.openSheet)
+    useReadingLogStore.getState().updateReadRange(book.id, chapterIndex, index, index)
 
     await db.updateCurrentLocation(book.id, {
       chapterIndex,

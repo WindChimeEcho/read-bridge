@@ -12,6 +12,7 @@ export default function Sider() {
   const { readingId, setSiderCollapsed } = useSiderStore()
   const { updateReadingProgress } = useReadingProgressStore()
   const selectionSeq = useReaderSessionStore(state => state.selectionSeq)
+  const wordLookupSeq = useReaderSessionStore(state => state.wordLookupSeq)
   const pathname = usePathname()
 
   useEffect(() => {
@@ -26,10 +27,10 @@ export default function Sider() {
   }, [updateReadingProgress, pathname, readingId, setSiderCollapsed])
 
   useEffect(() => {
-    if (selectionSeq > 0) {
+    if (selectionSeq > 0 || wordLookupSeq > 0) {
       setSiderCollapsed(false)
     }
-  }, [selectionSeq, setSiderCollapsed])
+  }, [selectionSeq, wordLookupSeq, setSiderCollapsed])
 
   return (
     <div className="w-full h-full flex flex-col">

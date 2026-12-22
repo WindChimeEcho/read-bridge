@@ -5,13 +5,28 @@ import type { ModelMessage } from 'ai'
 import dayjs from 'dayjs'
 import { useTranslation } from '@/i18n/useTranslation'
 import { generateAnalysis } from '@/services/ai/generate'
+import db from '@/services/DB'
 import { notify } from '@/services/platform/notify'
+import { resolveChatAnchor, stripReasoningTags } from '@/services/ReadingLogService'
 import { useHistoryStore } from '@/store/useHistoryStore'
 import { useLLMStore } from '@/store/useLLMStore'
 import { getNewHistory, useOutputOptions } from '@/store/useOutputOptions'
 import { useReaderSessionStore } from '@/store/useReaderSessionStore'
+import { useReadingLogStore } from '@/store/useReadingLogStore'
 import { useReadingProgressStore } from '@/store/useReadingProgress'
 import type { LLMHistory } from '@/types/llm'
+import type { ChatTurnStatus, ResolvedChatAnchor } from '@/types/readingLog'
+
+interface ChatTurnLogContext {
+  bookId: string
+  chapterIndex: number
+  chapterTitle: string
+  question: string
+  tags: string[]
+  timestamp: number
+  anchor: ResolvedChatAnchor
+  viewportHintPromise?: Promise<number | undefined>
+}
 
 export function useChatSession() {
   const { t } = useTranslation()
@@ -120,7 +135,11 @@ export function useChatSession() {
     return finalContext
   }, [chatQuotedSentence, readingProgress])
 
-  const runChat = useCallback(async (nextHistory: LLMHistory, tags: string[]) => {
+  const runChat = useCallback(async (
+    nextHistory: LLMHistory,
+    tags: string[],
+    turnLogContext?: ChatTurnLogContext | null
+  ) => {
     if (!chatModel || !chatProvider) throw new Error('Chat model is not configured')
     if (nextHistory.messages.length === 0) throw new Error('newHistory.messages is empty')
 
@@ -152,6 +171,7 @@ export function useChatSession() {
     let reasoning = ''
     let reasoningStartedAt: number | null = null
     let generationFinished = false
+    let turnStatus: ChatTurnStatus = 'complete'
 
     const updateAssistantMessage = () => {
       if (generationIdRef.current !== generationId) return
@@ -167,7 +187,7 @@ export function useChatSession() {
 
     try {
       setHistory(current => ({ ...current, messages: currentMessages }))
-      await generateAnalysis({
+      const response = await generateAnalysis({
         provider: chatProvider,
         model: chatModel,
         outputType: 'MD',
@@ -186,12 +206,53 @@ export function useChatSession() {
           updateAssistantMessage()
         },
       })
+      if (response.result.type === 'MD' && response.result.content) {
+        content = response.result.content
+      }
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (controller.signal.aborted) {
+        turnStatus = 'aborted'
+      } else {
+        turnStatus = 'error'
         console.error('Chat generation error:', error)
         notify.error('聊天生成出错')
       }
     } finally {
+      if (controller.signal.aborted) {
+        turnStatus = 'aborted'
+      }
+
+      if (turnLogContext && turnLogContext.bookId && turnLogContext.question) {
+        const finalStatus = turnStatus
+        const finalAnswer = stripReasoningTags(content).trim()
+        const finalModelName = chatModel.name
+        void (async () => {
+          const viewportLineHint = turnLogContext.viewportHintPromise
+            ? await turnLogContext.viewportHintPromise
+            : undefined
+          await useReadingLogStore.getState().recordEvent({
+            bookId: turnLogContext.bookId,
+            chapterIndex: turnLogContext.chapterIndex,
+            chapterTitle: turnLogContext.chapterTitle,
+            lineIndex: turnLogContext.anchor.lineIndex,
+            type: 'chat_question',
+            source: 'chat',
+            text: turnLogContext.question,
+            contextSentence: turnLogContext.anchor.contextSentence,
+            detail: turnLogContext.tags.length > 0 ? turnLogContext.tags.join(',') : undefined,
+            timestamp: turnLogContext.timestamp,
+            chatSessionId: nextHistory.id,
+            anchorScope: turnLogContext.anchor.anchorScope,
+            quotedText: turnLogContext.anchor.quotedText,
+            viewportLineHint,
+            answer: finalAnswer,
+            modelName: finalModelName,
+            tags: turnLogContext.tags.length > 0 ? turnLogContext.tags : undefined,
+            status: finalStatus,
+          })
+        })()
+      }
+
       if (generationIdRef.current !== generationId) return
       generationFinished = true
       if (controller.signal.aborted) {
@@ -216,6 +277,49 @@ export function useChatSession() {
       return
     }
 
+    const trimmedInput = input.trim()
+    let turnLogContext: ChatTurnLogContext | null = null
+    if (trimmedInput && readingProgress.bookId) {
+      const chapterIndex = readingProgress.currentLocation.chapterIndex ?? 0
+      const sessionState = useReaderSessionStore.getState()
+      const chapterLines = readingProgress.sentenceChapters[chapterIndex] ?? []
+      const anchor = resolveChatAnchor({
+        chatQuotedSentence: sessionState.chatQuotedSentence,
+        selectedLineIndex: sessionState.selectedLineIndex,
+        selectedSentenceText: sessionState.selectedSentenceText,
+        chapterLines,
+      })
+
+      const viewportHintPromise =
+        anchor.anchorScope === 'chapter'
+          ? db
+              .getReadingProgress(readingProgress.bookId)
+              .then(progress => {
+                if (
+                  progress &&
+                  progress.currentLocation.chapterIndex === chapterIndex &&
+                  Number.isInteger(progress.currentLocation.lineIndex) &&
+                  progress.currentLocation.lineIndex >= 0
+                ) {
+                  return progress.currentLocation.lineIndex
+                }
+                return undefined
+              })
+              .catch(() => undefined)
+          : undefined
+
+      turnLogContext = {
+        bookId: readingProgress.bookId,
+        chapterIndex,
+        chapterTitle: useReadingLogStore.getState().getChapterTitle(readingProgress.bookId, chapterIndex),
+        question: trimmedInput,
+        tags: [...tags],
+        timestamp: Date.now(),
+        anchor,
+        viewportHintPromise,
+      }
+    }
+
     const baseHistory = historyRef.current
     const nextHistory: LLMHistory = {
       ...baseHistory,
@@ -227,8 +331,8 @@ export function useChatSession() {
     }
 
     setHistory(nextHistory)
-    await runChat(nextHistory, tags)
-  }, [chatModel, chatProvider, runChat])
+    await runChat(nextHistory, tags, turnLogContext)
+  }, [chatModel, chatProvider, readingProgress, runChat])
 
   const stopGeneration = useCallback(() => {
     abortControllerRef.current?.abort()

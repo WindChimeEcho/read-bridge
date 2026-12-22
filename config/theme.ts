@@ -9,7 +9,14 @@ export interface ReadingThemePalette {
   textPrimary: string
   textSecondary: string
   accent: string
+  accentContrastText: string
   highlightBg: string
+  tocActiveBorder: string
+  tocActiveText: string
+  ttsSentenceBg: string
+  ttsWordBg: string
+  ttsWordText: string
+  ttsWordUnderline: string
   border: string
   borderSecondary: string
   codeBg: string
@@ -26,8 +33,15 @@ export const READING_THEME_PALETTES: Record<ReadingTheme, ReadingThemePalette> =
     muted: '#EFECE6',
     textPrimary: '#26231F',
     textSecondary: '#716B62',
-    accent: '#4F46E5',
-    highlightBg: '#EEF0FF',
+    accent: '#2F7D5D',
+    accentContrastText: '#FFFFFF',
+    highlightBg: '#E9F2EC',
+    tocActiveBorder: '#B7D7C7',
+    tocActiveText: '#236349',
+    ttsSentenceBg: 'rgba(56, 138, 104, 0.10)',
+    ttsWordBg: 'rgba(74, 168, 132, 0.26)',
+    ttsWordText: '#114232',
+    ttsWordUnderline: '#388A68',
     border: '#E6E1D6',
     borderSecondary: '#EAE5DA',
     codeBg: '#EFECE6',
@@ -42,8 +56,15 @@ export const READING_THEME_PALETTES: Record<ReadingTheme, ReadingThemePalette> =
     muted: '#F3F4F6',
     textPrimary: '#18181B',
     textSecondary: '#71717A',
-    accent: '#4F46E5',
-    highlightBg: '#EEF2FF',
+    accent: '#2F7D5D',
+    accentContrastText: '#FFFFFF',
+    highlightBg: '#EDF6F0',
+    tocActiveBorder: '#BCE0CD',
+    tocActiveText: '#236349',
+    ttsSentenceBg: 'rgba(56, 138, 104, 0.08)',
+    ttsWordBg: 'rgba(74, 168, 132, 0.24)',
+    ttsWordText: '#114232',
+    ttsWordUnderline: '#388A68',
     border: '#E5E7EB',
     borderSecondary: '#E5E7EB',
     codeBg: '#F6F8FA',
@@ -58,8 +79,15 @@ export const READING_THEME_PALETTES: Record<ReadingTheme, ReadingThemePalette> =
     muted: '#2A2A32',
     textPrimary: '#D4D4D8',
     textSecondary: '#9CA3AF',
-    accent: '#6366F1',
-    highlightBg: '#26294A',
+    accent: '#52B78F',
+    accentContrastText: '#0F1A15',
+    highlightBg: '#1B2823',
+    tocActiveBorder: '#2D5947',
+    tocActiveText: '#86DFB9',
+    ttsSentenceBg: 'rgba(74, 168, 132, 0.12)',
+    ttsWordBg: 'rgba(74, 168, 132, 0.30)',
+    ttsWordText: '#C9F2E1',
+    ttsWordUnderline: '#4AA884',
     border: '#2E2E38',
     borderSecondary: '#363642',
     codeBg: '#1E1E26',
@@ -91,6 +119,7 @@ export function applyReadingThemeCSSVars(
 ): void {
   const palette = READING_THEME_PALETTES[readingTheme]
   root.dataset.readingTheme = readingTheme
+  delete root.dataset.accentPreset
   root.style.setProperty('--rb-bg-canvas', palette.canvas)
   root.style.setProperty('--rb-bg-surface', palette.surface)
   root.style.setProperty('--rb-bg-chrome', palette.chromeBg)
@@ -99,7 +128,14 @@ export function applyReadingThemeCSSVars(
   root.style.setProperty('--rb-text-primary', effectiveTextColor)
   root.style.setProperty('--rb-text-secondary', palette.textSecondary)
   root.style.setProperty('--rb-accent', palette.accent)
+  root.style.setProperty('--rb-accent-contrast', palette.accentContrastText)
   root.style.setProperty('--rb-highlight-bg', palette.highlightBg)
+  root.style.setProperty('--rb-toc-active-border', palette.tocActiveBorder)
+  root.style.setProperty('--rb-toc-active-text', palette.tocActiveText)
+  root.style.setProperty('--rb-tts-sentence-bg', palette.ttsSentenceBg)
+  root.style.setProperty('--rb-tts-word-bg', palette.ttsWordBg)
+  root.style.setProperty('--rb-tts-word-text', palette.ttsWordText)
+  root.style.setProperty('--rb-tts-word-underline', palette.ttsWordUnderline)
   root.style.setProperty('--rb-border', palette.border)
   root.style.setProperty('--rb-code-bg', palette.codeBg)
   root.style.setProperty('--rb-code-border', palette.codeBorder)

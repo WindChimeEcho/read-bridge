@@ -39,7 +39,7 @@ const renderTocMenu = (
       inlineCollapsed={collapsed}
       items={menuItems}
       onClick={({ key }) => onChapterChange(parseInt(key, 10), 0)}
-      className="flex-1 min-h-0 overflow-auto"
+      className={`rb-toc-menu flex-1 min-h-0 overflow-auto${collapsed ? ' rb-toc-menu-collapsed' : ''}`}
     />
   )
 }

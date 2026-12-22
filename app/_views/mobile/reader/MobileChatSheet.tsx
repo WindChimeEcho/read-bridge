@@ -187,7 +187,7 @@ export default function MobileChatSheet() {
                   if (isUser) {
                     return (
                       <div key={`${msg.timestamp}-${index}`} className="flex justify-end">
-                        <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-[var(--rb-accent)] text-white px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-sm">
+                        <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-sm">
                           {msg.content}
                         </div>
                       </div>

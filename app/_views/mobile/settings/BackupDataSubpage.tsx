@@ -57,7 +57,7 @@ export default function BackupDataSubpage({ onBack }: { onBack: () => void }) {
             onClick={() => {
               void exportFullBackup()
             }}
-            className="w-full h-11 rounded-xl bg-[var(--rb-accent)] text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60 active:opacity-90"
+            className="w-full h-11 rounded-xl bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60 active:opacity-90"
           >
             {isExporting ? <LoadingOutlined /> : <CloudDownloadOutlined />}
             <span>{isExporting ? t('backup.exporting') : t('backup.exportButton')}</span>
@@ -178,7 +178,7 @@ export default function BackupDataSubpage({ onBack }: { onBack: () => void }) {
                   onClick={() => {
                     void confirmImport(strategy)
                   }}
-                  className="h-10 rounded-xl bg-[var(--rb-accent)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="h-10 rounded-xl bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
                   {isImporting && <LoadingOutlined />}
                   <span>{isImporting ? t('backup.importing') : t('backup.confirmImport')}</span>

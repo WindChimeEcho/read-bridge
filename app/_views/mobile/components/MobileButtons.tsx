@@ -31,7 +31,7 @@ function getVariantClasses(variant: MobileButtonVariant, active?: boolean): stri
         ? 'border border-[var(--rb-accent)] bg-[var(--rb-highlight-bg)] text-[var(--rb-accent)]'
         : 'border border-[var(--rb-border)] bg-[var(--rb-bg-canvas)] text-[var(--rb-text-primary)] active:bg-[var(--rb-bg-muted)]'
     case 'primary':
-      return 'bg-[var(--rb-accent)] text-white font-semibold active:opacity-90'
+      return 'bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] font-semibold active:opacity-90'
     case 'soft':
       return 'bg-[var(--rb-highlight-bg)] text-[var(--rb-accent)] font-semibold active:opacity-80'
     case 'danger':

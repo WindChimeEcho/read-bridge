@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { Locale } from '@/i18n'
-import type { ReadingTheme } from '@/config/theme'
+import { isReadingTheme, type ReadingTheme } from '@/config/theme'
 
 export type FontSize = 'small' | 'medium' | 'large'
 
@@ -35,7 +35,9 @@ interface StyleStore {
 }
 
 export function mergeStyleState(persistedState: unknown, currentState: StyleStore): StyleStore {
-  const persisted = (persistedState ?? {}) as Partial<StyleStore>
+  const rawPersisted = (persistedState ?? {}) as Partial<StyleStore> & { accentPreset?: unknown }
+  const { accentPreset: _legacyAccentPreset, ...persisted } = rawPersisted
+  void _legacyAccentPreset
   const merged: StyleStore = {
     ...currentState,
     ...persisted,
@@ -49,7 +51,7 @@ export function mergeStyleState(persistedState: unknown, currentState: StyleStor
   if (persisted.themeInitialized === undefined) {
     merged.themeInitialized = false
   }
-  if (!persisted.readingTheme) {
+  if (!isReadingTheme(persisted.readingTheme)) {
     merged.readingTheme = 'light'
   }
   return merged

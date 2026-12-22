@@ -95,7 +95,7 @@ export default function MobileChatComposer({
           type="button"
           onClick={isGenerating ? onStop : onSend}
           disabled={!isGenerating && !value.trim()}
-          className="w-10 h-10 rounded-full bg-[var(--rb-accent)] text-white inline-flex items-center justify-center shrink-0 leading-none disabled:opacity-40 active:opacity-90 [&_.anticon]:inline-flex [&_.anticon]:items-center"
+          className="w-10 h-10 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] inline-flex items-center justify-center shrink-0 leading-none disabled:opacity-40 active:opacity-90 [&_.anticon]:inline-flex [&_.anticon]:items-center"
           aria-label={isGenerating ? stopAriaLabel : sendAriaLabel}
         >
           {isGenerating ? <PauseOutlined className="text-xs" /> : <ArrowUpOutlined className="text-xs" />}

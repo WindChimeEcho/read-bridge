@@ -14,6 +14,7 @@ import {
 import { resetNotifyAdapter, setNotifyAdapter } from '../services/platform/notify'
 import { useHistoryStore } from '../store/useHistoryStore'
 import { useOutputOptions } from '../store/useOutputOptions'
+import { applyReadingThemeCSSVars, READING_THEME_PALETTES } from '../config/theme'
 import { DEFAULT_DARK_TEXT_COLOR, DEFAULT_LIGHT_TEXT_COLOR, mergeStyleState, useStyleStore } from '../store/useStyleStore'
 import { isMobileWeb } from '../utils/platform'
 import type { SentenceAnalysis } from '../types/ai'
@@ -326,10 +327,40 @@ describe('useStyleStore legacy migration and platform helpers', () => {
       {
         lightModeTextColor: DEFAULT_LIGHT_TEXT_COLOR,
         darkModeTextColor: DEFAULT_DARK_TEXT_COLOR,
+        readingTheme: 'invalid-theme' as never,
+        accentPreset: 'amber',
       },
       currentState
     )
     expect(defaultMigrated.useCustomTextColor).toBe(false)
+    expect(defaultMigrated.readingTheme).toBe('light')
+    expect('accentPreset' in defaultMigrated).toBe(false)
+  })
+
+  it('applies finalized Sage Green (Color B) palette variables across paper, light, and dark themes', () => {
+    expect(READING_THEME_PALETTES.paper.accent).toBe('#2F7D5D')
+    expect(READING_THEME_PALETTES.light.accent).toBe('#2F7D5D')
+    expect(READING_THEME_PALETTES.dark.accent).toBe('#52B78F')
+    expect(READING_THEME_PALETTES.dark.accentContrastText).toBe('#0F1A15')
+
+    const vars = new Map<string, string>()
+    const root = {
+      dataset: { accentPreset: 'amber' } as DOMStringMap,
+      style: {
+        setProperty: (key: string, value: string) => {
+          vars.set(key, value)
+        },
+      },
+    } as unknown as HTMLElement
+
+    applyReadingThemeCSSVars(root, 'dark', '#D4D4D8')
+    expect(root.dataset.readingTheme).toBe('dark')
+    expect(root.dataset.accentPreset).toBeUndefined()
+    expect(vars.get('--rb-accent')).toBe('#52B78F')
+    expect(vars.get('--rb-accent-contrast')).toBe('#0F1A15')
+    expect(vars.get('--rb-toc-active-border')).toBe('#2D5947')
+    expect(vars.get('--rb-toc-active-text')).toBe('#86DFB9')
+    expect(vars.get('--rb-tts-word-text')).toBe('#C9F2E1')
   })
 
   it('detects mobile web user agents without crashing in Node', () => {

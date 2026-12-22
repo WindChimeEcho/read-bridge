@@ -107,7 +107,7 @@ export default function WordRulesSubpage({ onBack }: { onBack: () => void }) {
           <button
             type="button"
             onClick={openAdd}
-            className="h-8 px-3 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold flex items-center gap-1"
+            className="h-8 px-3 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold flex items-center gap-1"
           >
             <PlusOutlined />
             <span>{t('settings.addWordConfig')}</span>
@@ -150,7 +150,7 @@ export default function WordRulesSubpage({ onBack }: { onBack: () => void }) {
                                 onClick={() => setSelectedWordId(item.id)}
                                 className={`h-5 px-2 rounded-full text-[10px] font-semibold ${
                                   isActive
-                                    ? 'bg-[var(--rb-accent)] text-white'
+                                    ? 'bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)]'
                                     : 'bg-[var(--rb-bg-muted)] text-[var(--rb-text-secondary)]'
                                 }`}
                               >
@@ -238,7 +238,7 @@ export default function WordRulesSubpage({ onBack }: { onBack: () => void }) {
               <button
                 type="button"
                 onClick={handleSave}
-                className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold"
+                className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold"
               >
                 {t('mobile.save')}
               </button>

@@ -175,7 +175,7 @@ export default function MobileBookEditor({ bookId, onClose }: MobileBookEditorPr
             onClick={() => {
               void handleSave()
             }}
-            className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold disabled:opacity-50"
+            className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold disabled:opacity-50"
           >
             {saving ? t('mobile.saving') : t('mobile.save')}
           </button>
@@ -395,7 +395,7 @@ export default function MobileBookEditor({ bookId, onClose }: MobileBookEditorPr
               <button
                 type="button"
                 onClick={applyChapterEdit}
-                className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold"
+                className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold"
               >
                 {t('common.confirm')}
               </button>

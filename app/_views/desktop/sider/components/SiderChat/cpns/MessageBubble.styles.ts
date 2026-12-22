@@ -8,7 +8,6 @@ export interface MessageBubbleStylesProps {
 
 export const createMessageBubbleStyles = ({ isUser, readingTheme }: MessageBubbleStylesProps) => {
   const palette = READING_THEME_PALETTES[readingTheme];
-  const isDarkMode = readingTheme === 'dark';
 
   return {
     container: {
@@ -68,9 +67,7 @@ export const createMessageBubbleStyles = ({ isUser, readingTheme }: MessageBubbl
       fontSize: '14px',
       lineHeight: '1.5',
       backgroundColor: isUser ? palette.highlightBg : palette.muted,
-      border: `1px solid ${isUser
-        ? (isDarkMode ? 'rgba(99, 102, 241, 0.35)' : 'rgba(79, 70, 229, 0.2)')
-        : palette.border}`,
+      border: `1px solid ${isUser ? palette.tocActiveBorder : palette.border}`,
       color: palette.textPrimary,
     } as CSSProperties,
 

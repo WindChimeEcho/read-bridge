@@ -73,8 +73,8 @@ function HeaderContentArea() {
   };
 
   return (
-    <div className="flex w-full h-full">
-      <Menu onClick={onClick} selectedKeys={[current]} mode="horizontal" items={items} />
+    <div className="flex flex-1 min-w-0 h-full">
+      <Menu onClick={onClick} selectedKeys={[current]} mode="horizontal" items={items} className="w-full min-w-0" />
     </div>
   );
 }
@@ -106,7 +106,7 @@ function HeaderIconArea({
   };
 
   return (
-    <div className="flex w-[16%] h-full items-center justify-end pr-[40px]">
+    <div className="flex shrink-0 h-full items-center justify-end pr-[24px] gap-0.5">
       <Button
         type="text"
         size="large"

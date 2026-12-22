@@ -13,7 +13,10 @@ import {
 } from '@/config/theme';
 import { resetNotifyAdapter, setNotifyAdapter } from '@/services/platform/notify';
 
-function generateAntdTheme(currentTheme: ReadingTheme, effectiveTextColor: string) {
+function generateAntdTheme(
+  currentTheme: ReadingTheme,
+  effectiveTextColor: string
+) {
   const palette = READING_THEME_PALETTES[currentTheme];
   const isDark = currentTheme === 'dark';
 
@@ -31,6 +34,9 @@ function generateAntdTheme(currentTheme: ReadingTheme, effectiveTextColor: strin
       colorTextSecondary: palette.textSecondary,
     },
     components: {
+      Button: {
+        primaryColor: palette.accentContrastText,
+      },
       Card: {
         colorBgContainer: palette.surface,
         colorBorderSecondary: palette.borderSecondary,

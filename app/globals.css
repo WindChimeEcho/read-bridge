@@ -13,12 +13,19 @@
     --rb-bg-muted: #F3F4F6;
     --rb-text-primary: #18181B;
     --rb-text-secondary: #71717A;
-    --rb-accent: #4F46E5;
-    --rb-highlight-bg: #EEF2FF;
+    --rb-accent: #2F7D5D;
+    --rb-accent-contrast: #FFFFFF;
+    --rb-highlight-bg: #EDF6F0;
+    --rb-toc-active-border: #BCE0CD;
+    --rb-toc-active-text: #236349;
     --rb-border: #E5E7EB;
     --rb-code-bg: #F6F8FA;
     --rb-code-border: #D1D9E0;
     --rb-blockquote-border: #D1D9E0;
+    --rb-tts-sentence-bg: rgba(56, 138, 104, 0.08);
+    --rb-tts-word-bg: rgba(74, 168, 132, 0.24);
+    --rb-tts-word-text: #114232;
+    --rb-tts-word-underline: #388A68;
     --card-bg-color-light: #F3F4F6;
     --card-bg-color-dark: #2A2A32;
     --card-bg-color: var(--rb-bg-muted);
@@ -33,12 +40,19 @@
     --rb-bg-muted: #EFECE6;
     --rb-text-primary: #26231F;
     --rb-text-secondary: #716B62;
-    --rb-accent: #4F46E5;
-    --rb-highlight-bg: #EEF0FF;
+    --rb-accent: #2F7D5D;
+    --rb-accent-contrast: #FFFFFF;
+    --rb-highlight-bg: #E9F2EC;
+    --rb-toc-active-border: #B7D7C7;
+    --rb-toc-active-text: #236349;
     --rb-border: #E6E1D6;
     --rb-code-bg: #EFECE6;
     --rb-code-border: #DFD9CC;
     --rb-blockquote-border: #CFC7B8;
+    --rb-tts-sentence-bg: rgba(56, 138, 104, 0.10);
+    --rb-tts-word-bg: rgba(74, 168, 132, 0.26);
+    --rb-tts-word-text: #114232;
+    --rb-tts-word-underline: #388A68;
     --card-bg-color: var(--rb-bg-muted);
     --primary-text-color: var(--rb-text-primary);
   }
@@ -52,12 +66,19 @@
     --rb-bg-muted: #2A2A32;
     --rb-text-primary: #D4D4D8;
     --rb-text-secondary: #9CA3AF;
-    --rb-accent: #6366F1;
-    --rb-highlight-bg: #26294A;
+    --rb-accent: #52B78F;
+    --rb-accent-contrast: #0F1A15;
+    --rb-highlight-bg: #1B2823;
+    --rb-toc-active-border: #2D5947;
+    --rb-toc-active-text: #86DFB9;
     --rb-border: #2E2E38;
     --rb-code-bg: #1E1E26;
     --rb-code-border: #32323E;
     --rb-blockquote-border: #3F3F4E;
+    --rb-tts-sentence-bg: rgba(74, 168, 132, 0.12);
+    --rb-tts-word-bg: rgba(74, 168, 132, 0.30);
+    --rb-tts-word-text: #C9F2E1;
+    --rb-tts-word-underline: #4AA884;
     --card-bg-color: var(--rb-bg-muted);
     --primary-text-color: var(--rb-text-primary);
   }
@@ -104,6 +125,39 @@
 
 .scrollbar-none::-webkit-scrollbar {
   display: none;
+}
+
+.rb-toc-menu .ant-menu-item-selected {
+  background-color: var(--rb-highlight-bg) !important;
+  color: var(--rb-toc-active-text) !important;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--rb-toc-active-border);
+}
+
+.rb-toc-menu.rb-toc-menu-collapsed .ant-menu-item,
+.rb-toc-menu.ant-menu-inline-collapsed .ant-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 4px !important;
+  text-align: center;
+}
+
+.rb-toc-menu.rb-toc-menu-collapsed .ant-menu-item .ant-menu-title-content,
+.rb-toc-menu.ant-menu-inline-collapsed .ant-menu-item .ant-menu-title-content {
+  flex: 1 1 auto;
+  width: 100%;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.rb-tts-word-active {
+  background-color: var(--rb-tts-word-bg);
+  color: var(--rb-tts-word-text);
+  border-radius: 0.25rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  box-shadow: inset 0 -2px 0 var(--rb-tts-word-underline, var(--rb-accent));
 }
 
 @media (max-width: 767px) {

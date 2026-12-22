@@ -247,12 +247,12 @@ export default function AiProvidersSubpage({ onBack }: { onBack: () => void }) {
                 onClick={() => setSelectedId(provider.id)}
                 className={`h-8 px-3.5 rounded-full text-xs font-medium shrink-0 border transition-colors flex items-center gap-1.5 ${
                   active
-                    ? 'border-[var(--rb-accent)] bg-[var(--rb-accent)] text-white'
+                    ? 'border-[var(--rb-accent)] bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)]'
                     : 'border-[var(--rb-border)] bg-[var(--rb-bg-surface)] text-[var(--rb-text-primary)]'
                 }`}
               >
                 <span>{provider.name}</span>
-                <span className={`text-[10px] ${active ? 'text-white/80' : 'text-[var(--rb-text-secondary)]'}`}>
+                <span className={`text-[10px] ${active ? 'opacity-80' : 'text-[var(--rb-text-secondary)]'}`}>
                   ({provider.models.length})
                 </span>
               </button>
@@ -394,7 +394,7 @@ export default function AiProvidersSubpage({ onBack }: { onBack: () => void }) {
                 <button
                   type="button"
                   onClick={openAddModelModal}
-                  className="h-8 px-3 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold flex items-center gap-1"
+                  className="h-8 px-3 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold flex items-center gap-1"
                 >
                   <PlusOutlined />
                   <span>{t('settings.addModel')}</span>
@@ -452,7 +452,7 @@ export default function AiProvidersSubpage({ onBack }: { onBack: () => void }) {
               <button
                 type="button"
                 onClick={handleSaveModel}
-                className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold"
+                className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold"
               >
                 {t('mobile.save')}
               </button>
@@ -496,7 +496,7 @@ export default function AiProvidersSubpage({ onBack }: { onBack: () => void }) {
               <button
                 type="button"
                 onClick={handleSavePicker}
-                className="h-8 px-3.5 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold"
+                className="h-8 px-3.5 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold"
               >
                 {t('mobileSettings.importSelected', { count: String(selectedImportIds.length) })}
               </button>
@@ -539,7 +539,7 @@ export default function AiProvidersSubpage({ onBack }: { onBack: () => void }) {
                   <span
                     className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 text-[11px] ${
                       checked
-                        ? 'bg-[var(--rb-accent)] text-white'
+                        ? 'bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)]'
                         : 'border border-[var(--rb-border)] bg-[var(--rb-bg-canvas)]'
                     }`}
                   >

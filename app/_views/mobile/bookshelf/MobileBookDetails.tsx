@@ -117,7 +117,7 @@ export default function MobileBookDetails({
               <button
                 type="button"
                 onClick={handleStartReading}
-                className="w-full h-11 rounded-full bg-[var(--rb-accent)] text-white text-sm font-semibold shadow-sm active:opacity-90"
+                className="w-full h-11 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-sm font-semibold shadow-sm active:opacity-90"
               >
                 {t('mobile.continueReading')}
               </button>

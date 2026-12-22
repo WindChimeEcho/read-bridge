@@ -129,7 +129,7 @@ export default function SentenceRulesSubpage({ onBack }: { onBack: () => void })
           <button
             type="button"
             onClick={openAdd}
-            className="h-8 px-3 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold flex items-center gap-1"
+            className="h-8 px-3 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold flex items-center gap-1"
           >
             <PlusOutlined />
             <span>{t('settings.addSentenceConfig')}</span>
@@ -275,7 +275,7 @@ export default function SentenceRulesSubpage({ onBack }: { onBack: () => void })
               <button
                 type="button"
                 onClick={handleSave}
-                className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold"
+                className="h-8 px-4 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold"
               >
                 {t('mobile.save')}
               </button>

@@ -7,6 +7,7 @@ import db from '@/services/DB'
 import { notify } from '@/services/platform/notify'
 import { useBookmarkStore } from '@/store/useBookmarkStore'
 import { useReaderSessionStore } from '@/store/useReaderSessionStore'
+import { useReadingLogStore } from '@/store/useReadingLogStore'
 import { useReadingProgressStore } from '@/store/useReadingProgress'
 import { useSiderStore } from '@/store/useSiderStore'
 import type { Book } from '@/types/book'
@@ -81,6 +82,7 @@ export function useBookManage(bookId: string, options: { enabled?: boolean } = {
     try {
       await db.deleteBook(bookId)
       removeAllBookmarks(bookId)
+      useReadingLogStore.getState().resetBookState(bookId)
       if (bookId === readingId) {
         setReadingId(null)
         resetSession()

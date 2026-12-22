@@ -5,6 +5,7 @@ import { Result, Spin } from 'antd'
 import { FileUnknownOutlined, LoadingOutlined } from '@ant-design/icons'
 import ReadMenu from '@/app/read/components/menu'
 import ReadArea from '@/app/read/components/readArea'
+import ReadingLogModal from '@/app/read/components/ReadingLogModal'
 import { useBook } from '@/hooks/useBook'
 import { useChapterNav } from '@/hooks/useChapterNav'
 import { useReaderSessionStore } from '@/store/useReaderSessionStore'
@@ -18,6 +19,9 @@ export default function DesktopRead() {
   const [book] = useBook()
   const { readingProgress } = useReadingProgressStore()
   const resetSession = useReaderSessionStore(state => state.resetSession)
+  const setActiveBookId = useReaderSessionStore(state => state.setActiveBookId)
+  const readingLogOpen = useReaderSessionStore(state => state.readingLogOpen)
+  const closeReadingLog = useReaderSessionStore(state => state.closeReadingLog)
   const {
     isChapterLoading,
     currentChapter,
@@ -40,6 +44,13 @@ export default function DesktopRead() {
       resetSession()
     }
   }, [readingId, resetSession])
+
+  useEffect(() => {
+    setActiveBookId(isReady && book ? book.id : null)
+    return () => {
+      setActiveBookId(null)
+    }
+  }, [isReady, book, setActiveBookId])
 
   useEffect(() => {
     if (!readingId) {
@@ -95,6 +106,12 @@ export default function DesktopRead() {
       <div className="flex-1 h-full">
         {isChapterLoading ? <div className="w-full h-full" /> : <ReadArea book={book} readingProgress={readingProgress} />}
       </div>
+      <ReadingLogModal
+        open={readingLogOpen}
+        onClose={closeReadingLog}
+        book={book}
+        readingProgress={readingProgress}
+      />
     </div>
   )
 }

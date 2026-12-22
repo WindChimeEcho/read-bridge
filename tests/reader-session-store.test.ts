@@ -96,7 +96,68 @@ describe('useReaderSessionStore', () => {
     expect(state.jumpSeq).toBe(1)
     expect(state.selectedLineIndex).toBeNull()
     expect(state.selectedSentenceText).toBe('')
+    expect(state.selectionMode).toBe('line')
+    expect(state.customContextRange).toBeNull()
     expect(state.selectedWord).toBe('')
+    expect(state.selectedWordContext).toBe('')
     expect(state.analysisTab).toBe('sentence')
+  })
+
+  it('supports custom text sentence analysis and contextual word lookup triggers', () => {
+    const store = useReaderSessionStore.getState()
+
+    store.analyzeCustomText('  turn over in my mind  ', { startLineIndex: 3, endLineIndex: 3 })
+    let state = useReaderSessionStore.getState()
+    expect(state.selectionMode).toBe('custom')
+    expect(state.selectedSentenceText).toBe('turn over in my mind')
+    expect(state.selectedLineIndex).toBe(3)
+    expect(state.customContextRange).toEqual({ startLineIndex: 3, endLineIndex: 3 })
+    expect(state.selectionSeq).toBe(1)
+    expect(state.analysisTab).toBe('sentence')
+
+    store.selectWordInSentence('reluctant', 'He was reluctant to cross the bridge.')
+    state = useReaderSessionStore.getState()
+    expect(state.selectedWord).toBe('reluctant')
+    expect(state.selectedWordContext).toBe('He was reluctant to cross the bridge.')
+    expect(state.wordLookupSeq).toBe(1)
+    expect(state.analysisTab).toBe('word')
+
+    // Custom text without contextRange (e.g. chapter title selection) clears stale line highlight
+    store.analyzeCustomText('Chapter Title', null)
+    state = useReaderSessionStore.getState()
+    expect(state.selectedLineIndex).toBeNull()
+    expect(state.selectedSentenceText).toBe('Chapter Title')
+    expect(state.selectionSeq).toBe(2)
+
+    // Whitespace-only input should be ignored without bumping sequence numbers
+    store.analyzeCustomText('   ')
+    store.selectWordInSentence('   ')
+    state = useReaderSessionStore.getState()
+    expect(state.selectionSeq).toBe(2)
+    expect(state.wordLookupSeq).toBe(1)
+
+    store.setActiveBookId('book-42')
+    expect(useReaderSessionStore.getState().activeBookId).toBe('book-42')
+
+    store.openTocDrawer('toc')
+    store.openChatSheet('quoted')
+    store.openReadingLog()
+    state = useReaderSessionStore.getState()
+    expect(state.readingLogOpen).toBe(true)
+    expect(state.tocDrawerOpen).toBe(false)
+    expect(state.activeSheet).toBe('none')
+
+    store.closeReadingLog()
+    expect(useReaderSessionStore.getState().readingLogOpen).toBe(false)
+
+    store.openReadingLog()
+    store.resetSession()
+    state = useReaderSessionStore.getState()
+    expect(state.activeBookId).toBeNull()
+    expect(state.readingLogOpen).toBe(false)
+    expect(state.selectionMode).toBe('line')
+    expect(state.customContextRange).toBeNull()
+    expect(state.selectedWordContext).toBe('')
+    expect(state.wordLookupSeq).toBe(0)
   })
 })

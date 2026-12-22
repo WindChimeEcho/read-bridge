@@ -6,6 +6,7 @@ import {
   ArrowLeftOutlined,
   CloseOutlined,
   DeleteOutlined,
+  HistoryOutlined,
 } from '@ant-design/icons'
 import type { ReadingTheme } from '@/config/theme'
 import { useTranslation } from '@/i18n/useTranslation'
@@ -19,6 +20,7 @@ interface MobileTocDrawerProps {
   book: Book
   currentChapter: number
   bookmarks: Bookmark[]
+  onOpenReadingLog?: () => void
   onSelectChapter: (index: number) => Promise<void> | void
   onSelectBookmark: (bookmark: Bookmark) => Promise<void> | void
   onDeleteBookmark: (bookmarkId: string) => void
@@ -42,6 +44,7 @@ export default function MobileTocDrawer({
   book,
   currentChapter,
   bookmarks,
+  onOpenReadingLog,
   onSelectChapter,
   onSelectBookmark,
   onDeleteBookmark,
@@ -161,10 +164,10 @@ export default function MobileTocDrawer({
                       void onSelectChapter(item.index)
                       closeTocDrawer()
                     }}
-                    className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors ${
+                    className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors border ${
                       isActive
-                        ? 'bg-[var(--rb-highlight-bg)] text-[var(--rb-accent)] font-semibold'
-                        : 'text-[var(--rb-text-primary)] active:bg-[var(--rb-bg-muted)]'
+                        ? 'bg-[var(--rb-highlight-bg)] border-[var(--rb-toc-active-border)] text-[var(--rb-toc-active-text)] font-semibold'
+                        : 'border-transparent text-[var(--rb-text-primary)] active:bg-[var(--rb-bg-muted)]'
                     }`}
                   >
                     <span
@@ -281,6 +284,20 @@ export default function MobileTocDrawer({
               )
             })}
           </div>
+
+          {onOpenReadingLog && (
+            <button
+              type="button"
+              onClick={() => {
+                closeTocDrawer()
+                onOpenReadingLog()
+              }}
+              className="w-full h-10 rounded-xl border border-[var(--rb-border)] bg-[var(--rb-bg-surface)] text-xs font-semibold flex items-center justify-center gap-2 active:bg-[var(--rb-bg-muted)]"
+            >
+              <HistoryOutlined />
+              <span>{t('readingLog.buttonLabel')}</span>
+            </button>
+          )}
 
           <button
             type="button"

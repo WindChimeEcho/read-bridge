@@ -2,18 +2,32 @@ import { create } from 'zustand'
 
 export type MobileSheetType = 'none' | 'analysis' | 'chat'
 export type AnalysisSheetTab = 'sentence' | 'word'
+export type SentenceSelectionMode = 'line' | 'custom'
+
+export interface ContextLineRange {
+  startLineIndex: number
+  endLineIndex: number
+}
 
 const DEFAULT_FONT_PREVIEW_DURATION_MS = 2800
 
 export interface ReaderSessionState {
+  activeBookId: string | null
   selectedLineIndex: number | null
   selectedSentenceText: string
+  selectionMode: SentenceSelectionMode
+  customContextRange: ContextLineRange | null
   selectedWord: string
+  selectedWordContext: string
+  selectedWordLineIndex: number | null
+  selectedWordSource: 'sentence_word' | 'context_menu'
   selectionSeq: number
+  wordLookupSeq: number
   jumpSeq: number
 
   tocDrawerOpen: boolean
   tocDrawerTab: 'toc' | 'bookmark'
+  readingLogOpen: boolean
   activeSheet: MobileSheetType
   analysisTab: AnalysisSheetTab
 
@@ -22,12 +36,24 @@ export interface ReaderSessionState {
   fontPreviewVisible: boolean
   fontPreviewTimerId: ReturnType<typeof setTimeout> | null
 
+  setActiveBookId: (bookId: string | null) => void
   selectSentence: (lineIndex: number, text: string, openSheet?: boolean) => void
-  selectWordInSentence: (word: string) => void
+  analyzeCustomText: (
+    text: string,
+    contextRange?: ContextLineRange | null,
+    openSheet?: boolean
+  ) => void
+  selectWordInSentence: (
+    word: string,
+    contextSentence?: string,
+    meta?: { lineIndex?: number | null; source?: 'sentence_word' | 'context_menu' }
+  ) => void
   clearWordSelection: () => void
   triggerChapterJump: () => void
   openTocDrawer: (tab?: 'toc' | 'bookmark') => void
   closeTocDrawer: () => void
+  openReadingLog: () => void
+  closeReadingLog: () => void
   openChatSheet: (quotedSentence?: string | null) => void
   clearChatQuote: () => void
   closeActiveSheet: () => void
@@ -44,14 +70,22 @@ function clearPreviewTimer(timerId: ReturnType<typeof setTimeout> | null) {
 }
 
 export const useReaderSessionStore = create<ReaderSessionState>((set, get) => ({
+  activeBookId: null,
   selectedLineIndex: null,
   selectedSentenceText: '',
+  selectionMode: 'line',
+  customContextRange: null,
   selectedWord: '',
+  selectedWordContext: '',
+  selectedWordLineIndex: null,
+  selectedWordSource: 'sentence_word',
   selectionSeq: 0,
+  wordLookupSeq: 0,
   jumpSeq: 0,
 
   tocDrawerOpen: false,
   tocDrawerTab: 'toc',
+  readingLogOpen: false,
   activeSheet: 'none',
   analysisTab: 'sentence',
 
@@ -60,22 +94,60 @@ export const useReaderSessionStore = create<ReaderSessionState>((set, get) => ({
   fontPreviewVisible: false,
   fontPreviewTimerId: null,
 
+  setActiveBookId: (bookId) => set({
+    activeBookId: bookId,
+  }),
+
   selectSentence: (lineIndex, text, openSheet = false) => set((state) => ({
     selectedLineIndex: lineIndex,
     selectedSentenceText: text,
+    selectionMode: 'line',
+    customContextRange: null,
     selectedWord: '',
+    selectedWordContext: '',
+    selectedWordLineIndex: null,
+    selectedWordSource: 'sentence_word',
     selectionSeq: state.selectionSeq + 1,
     activeSheet: openSheet ? 'analysis' : state.activeSheet,
     analysisTab: 'sentence',
   })),
 
-  selectWordInSentence: (word) => set({
-    selectedWord: word,
-    analysisTab: 'word',
+  analyzeCustomText: (text, contextRange = null, openSheet = false) => set((state) => {
+    const trimmed = text.trim()
+    if (!trimmed) return state
+    return {
+      selectedLineIndex: contextRange ? contextRange.startLineIndex : null,
+      selectedSentenceText: trimmed,
+      selectionMode: 'custom',
+      customContextRange: contextRange,
+      selectedWord: '',
+      selectedWordContext: '',
+      selectedWordLineIndex: null,
+      selectedWordSource: 'sentence_word',
+      selectionSeq: state.selectionSeq + 1,
+      activeSheet: openSheet ? 'analysis' : state.activeSheet,
+      analysisTab: 'sentence',
+    }
+  }),
+
+  selectWordInSentence: (word, contextSentence, meta) => set((state) => {
+    const trimmed = word.trim()
+    if (!trimmed) return state
+    return {
+      selectedWord: trimmed,
+      selectedWordContext: contextSentence !== undefined ? contextSentence : state.selectedSentenceText,
+      selectedWordLineIndex: meta?.lineIndex !== undefined ? meta.lineIndex : state.selectedLineIndex,
+      selectedWordSource: meta?.source ?? 'sentence_word',
+      wordLookupSeq: state.wordLookupSeq + 1,
+      analysisTab: 'word',
+    }
   }),
 
   clearWordSelection: () => set({
     selectedWord: '',
+    selectedWordContext: '',
+    selectedWordLineIndex: null,
+    selectedWordSource: 'sentence_word',
     analysisTab: 'sentence',
   }),
 
@@ -83,7 +155,12 @@ export const useReaderSessionStore = create<ReaderSessionState>((set, get) => ({
     jumpSeq: state.jumpSeq + 1,
     selectedLineIndex: null,
     selectedSentenceText: '',
+    selectionMode: 'line',
+    customContextRange: null,
     selectedWord: '',
+    selectedWordContext: '',
+    selectedWordLineIndex: null,
+    selectedWordSource: 'sentence_word',
     analysisTab: 'sentence',
   })),
 
@@ -100,6 +177,21 @@ export const useReaderSessionStore = create<ReaderSessionState>((set, get) => ({
       fontPreviewTimerId: null,
     })
   },
+
+  openReadingLog: () => {
+    clearPreviewTimer(get().fontPreviewTimerId)
+    set({
+      readingLogOpen: true,
+      tocDrawerOpen: false,
+      activeSheet: 'none',
+      fontPreviewVisible: false,
+      fontPreviewTimerId: null,
+    })
+  },
+
+  closeReadingLog: () => set({
+    readingLogOpen: false,
+  }),
 
   openChatSheet: (quotedSentence) => set({
     activeSheet: 'chat',
@@ -143,13 +235,21 @@ export const useReaderSessionStore = create<ReaderSessionState>((set, get) => ({
   resetSession: () => {
     clearPreviewTimer(get().fontPreviewTimerId)
     set({
+      activeBookId: null,
       selectedLineIndex: null,
       selectedSentenceText: '',
+      selectionMode: 'line',
+      customContextRange: null,
       selectedWord: '',
+      selectedWordContext: '',
+      selectedWordLineIndex: null,
+      selectedWordSource: 'sentence_word',
       selectionSeq: 0,
+      wordLookupSeq: 0,
       jumpSeq: 0,
       tocDrawerOpen: false,
       tocDrawerTab: 'toc',
+      readingLogOpen: false,
       activeSheet: 'none',
       analysisTab: 'sentence',
       chatQuotedSentence: null,

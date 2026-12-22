@@ -2,13 +2,18 @@
 
 import Dexie, { Table } from 'dexie'
 import { Book, BookPreview, ReadingProgress, RecentReadingSummary } from '@/types/book'
+import type { ReadingLogEvent } from '@/types/readingLog'
 import { paragraphsToLines, SENTENCE_FORMAT_VERSION } from '@/services/SentenceService'
 
 const DB_SEARCH_KEYS = ['&id', 'title', 'fileHash', 'author', 'createTime', 'lastReadTime', 'metadata.identifier', 'metadata.language']
 const READING_PROGRESS_KEYS = ['&bookId', 'lastReadTime', 'currentLocation']
+const READING_EVENTS_KEYS = ['&id', 'bookId', 'sessionId', 'timestamp', '[bookId+timestamp]', '[bookId+sessionId]', '[bookId+chapterIndex]']
+const DEFAULT_MAX_EVENTS_PER_BOOK = 5000
+
 class BookDB extends Dexie {
   books!: Table<Book>
   readingProgress!: Table<ReadingProgress>
+  readingEvents!: Table<ReadingLogEvent>
 
   constructor() {
     super('book-reader')
@@ -16,11 +21,16 @@ class BookDB extends Dexie {
       books: DB_SEARCH_KEYS.join(','),
       readingProgress: READING_PROGRESS_KEYS.join(',')
     })
+    this.version(2).stores({
+      books: DB_SEARCH_KEYS.join(','),
+      readingProgress: READING_PROGRESS_KEYS.join(','),
+      readingEvents: READING_EVENTS_KEYS.join(','),
+    })
   }
   /**
    * 添加新书
    * @throws {Error} 当书已存在时抛出异常
-   * @returns 返回新增书籍的id 
+   * @returns 返回新增书籍的id
    */
   async addBook(book: Book): Promise<string> {
     return this.transaction('rw', this.books, this.readingProgress, async () => {
@@ -46,15 +56,6 @@ class BookDB extends Dexie {
   async getBook(id: string): Promise<Book | null> {
     return (await this.books.get(id)) ?? null
   }
-
-  // /**
-  //  * 获取阅读进度
-  //  * @param bookId 书籍id
-  //  * @returns 阅读进度 || null
-  //  */
-  // async getReadingProgress(bookId: string): Promise<ReadingProgress | null> {
-
-  // }
 
   /**
    * 获取所有书籍
@@ -90,7 +91,6 @@ class BookDB extends Dexie {
     return new Promise((resolve) => {
       resolve(getBookPreview(books))
     })
-
   }
 
   /**
@@ -125,7 +125,7 @@ class BookDB extends Dexie {
   }
 
   /**
-   * 按字段查询书籍预览 
+   * 按字段查询书籍预览
    * @param type Book 对象的键名
    * @param value 查询值
    * @param reverse 是否倒序
@@ -165,6 +165,7 @@ class BookDB extends Dexie {
       })
     }
   }
+
   /**
    * 更新书籍的单个字段
    * @param id Book id
@@ -198,14 +199,17 @@ class BookDB extends Dexie {
       throw new Error('Book not found')
     }
 
-    await this.books.delete(id)
-    await this.readingProgress.delete(id)
+    await this.transaction('rw', this.books, this.readingProgress, this.readingEvents, async () => {
+      await this.books.delete(id)
+      await this.readingProgress.delete(id)
+      await this.readingEvents.where('bookId').equals(id).delete()
+    })
   }
 
   /**
    * 添加书籍阅读信息
-   * @param readingProgress 书籍阅读信息
-   * @returns {Promise<void>}
+   * @param bookId 书籍id
+   * @returns {Promise<ReadingProgress>}
    */
   async addReadingProgress(bookId: string): Promise<ReadingProgress> {
     const exists = await this.readingProgress.get(bookId)
@@ -230,7 +234,6 @@ class BookDB extends Dexie {
    * 重置书籍阅读信息
    * @param bookId 书籍id
    * @returns {Promise<void>}
-   * @throws {Error} 当阅读信息不存在时抛出异常
    */
   async resetReadingProgress(bookId: string): Promise<void> {
     try {
@@ -241,10 +244,11 @@ class BookDB extends Dexie {
       await this.addReadingProgress(bookId)
     }
   }
+
   /**
-   * 删除书籍阅读信息
+   * 获取书籍阅读信息
    * @param bookId 书籍id
-   * @returns {Promise<void>}
+   * @returns {Promise<ReadingProgress | null>}
    */
   async getReadingProgress(bookId: string): Promise<ReadingProgress | null> {
     return (await this.readingProgress.get(bookId)) ?? null
@@ -264,11 +268,13 @@ class BookDB extends Dexie {
       }
     })
   }
+
   async deleteReadingProgress(bookId: string): Promise<void> {
     const exists = await this.readingProgress.get(bookId)
     if (!exists) return
     await this.readingProgress.delete(bookId)
   }
+
   /**
    * 更新书籍阅读位置
    * @param bookId 书籍id
@@ -287,6 +293,7 @@ class BookDB extends Dexie {
     })
     await this.updateSentenceChapters(bookId, { ...exists, currentLocation })
   }
+
   /**
    * 获取最后阅读时间
    * @param bookId 书籍id
@@ -297,10 +304,11 @@ class BookDB extends Dexie {
     if (!!readingProgress) return readingProgress.lastReadTime ?? 0
     else return 0
   }
+
   /**
    * 获取阅读位置
    * @param bookId 书籍id
-   * @returns {Promise<ReadingProgress['currentLocation']>} 阅读位置
+   * @returns {Promise<ReadingProgress>} 阅读位置
    * @throws {Error} 当阅读位置不存在时抛出异常
    */
   async getCurrentLocation(bookId: string): Promise<ReadingProgress> {
@@ -315,9 +323,9 @@ class BookDB extends Dexie {
       throw new Error("Error in getCurrentLocation:" + error)
     }
   }
+
   /**
    * 更新sentenceChapters
-   * 
    */
   async updateSentenceChapters(bookId: string, readingProgress: ReadingProgress): Promise<void> {
     const { chapterIndex } = readingProgress.currentLocation
@@ -378,6 +386,80 @@ class BookDB extends Dexie {
       lineIndex: 0,
       lastReadTime: latest.createTime ?? 0,
     }
+  }
+
+  async addReadingEvent(
+    event: ReadingLogEvent,
+    maxPerBook = DEFAULT_MAX_EVENTS_PER_BOOK
+  ): Promise<void> {
+    await this.transaction('rw', this.readingEvents, async () => {
+      await this.readingEvents.add(event)
+      const count = await this.readingEvents.where('bookId').equals(event.bookId).count()
+      if (count > maxPerBook) {
+        const excess = count - maxPerBook
+        const oldestKeys = await this.readingEvents
+          .where('[bookId+timestamp]')
+          .between([event.bookId, Dexie.minKey], [event.bookId, Dexie.maxKey])
+          .limit(excess)
+          .primaryKeys()
+        if (oldestKeys.length > 0) {
+          await this.readingEvents.bulkDelete(oldestKeys)
+        }
+      }
+    })
+  }
+
+  async getReadingEvents(
+    bookId: string,
+    options?: { sessionId?: string; chapterIndex?: number }
+  ): Promise<ReadingLogEvent[]> {
+    let rows: ReadingLogEvent[]
+    if (options?.sessionId) {
+      rows = await this.readingEvents
+        .where('[bookId+sessionId]')
+        .equals([bookId, options.sessionId])
+        .toArray()
+      if (options.chapterIndex !== undefined) {
+        rows = rows.filter(item => item.chapterIndex === options.chapterIndex)
+      }
+    } else if (options?.chapterIndex !== undefined) {
+      rows = await this.readingEvents
+        .where('[bookId+chapterIndex]')
+        .equals([bookId, options.chapterIndex])
+        .toArray()
+    } else {
+      rows = await this.readingEvents
+        .where('[bookId+timestamp]')
+        .between([bookId, Dexie.minKey], [bookId, Dexie.maxKey])
+        .toArray()
+    }
+
+    return rows.sort((a, b) => a.timestamp - b.timestamp)
+  }
+
+  async countReadingActions(bookId: string, sessionId?: string): Promise<number> {
+    if (sessionId) {
+      return this.readingEvents
+        .where('[bookId+sessionId]')
+        .equals([bookId, sessionId])
+        .filter(item => item.type !== 'chapter_enter')
+        .count()
+    }
+    return this.readingEvents
+      .where('bookId')
+      .equals(bookId)
+      .filter(item => item.type !== 'chapter_enter')
+      .count()
+  }
+
+  async clearReadingEvents(bookId: string, sessionId?: string): Promise<number> {
+    if (sessionId) {
+      return this.readingEvents
+        .where('[bookId+sessionId]')
+        .equals([bookId, sessionId])
+        .delete()
+    }
+    return this.readingEvents.where('bookId').equals(bookId).delete()
   }
 }
 

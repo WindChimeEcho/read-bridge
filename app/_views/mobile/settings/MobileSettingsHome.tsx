@@ -20,6 +20,7 @@ import { useLLMStore } from '@/store/useLLMStore'
 import { useOutputOptions } from '@/store/useOutputOptions'
 import { useStyleStore } from '@/store/useStyleStore'
 import { useTTSStore } from '@/store/useTTSStore'
+import { normalizeTTSProvider } from '@/types/tts'
 import AiProvidersSubpage from './AiProvidersSubpage'
 import AppearanceGeneralSubpage from './AppearanceGeneralSubpage'
 import BackupDataSubpage from './BackupDataSubpage'
@@ -51,11 +52,19 @@ interface MenuEntry {
 export default function MobileSettingsHome() {
   const router = useRouter()
   const { t } = useTranslation()
-  const [activeSubpage, setActiveSubpage] = useState<SettingsSubpageKey | null>(null)
+  const [activeSubpage, setActiveSubpage] = useState<SettingsSubpageKey | null>(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#tts') {
+      return 'tts'
+    }
+    return null
+  })
 
   const { providers, parseModel, chatModel } = useLLMStore()
   const { promptOptions, sentenceOptions, wordOptions } = useOutputOptions()
-  const { ttsConfig } = useTTSStore()
+  const { ttsProvider, ttsConfig } = useTTSStore()
+  const activeTtsSpeed = normalizeTTSProvider(ttsProvider) === 'custom_openai'
+    ? ttsConfig.custom_openai.speedRatio
+    : ttsConfig.system.speedRatio
   const { readingTheme, language } = useStyleStore()
 
   useEffect(() => {
@@ -148,7 +157,7 @@ export default function MobileSettingsHome() {
           icon: <SoundOutlined />,
           title: t('mobileSettings.ttsSettings'),
           description: t('mobileSettings.ttsSettingsDesc'),
-          summary: `${ttsConfig.system.speedRatio.toFixed(1)}x`,
+          summary: `${activeTtsSpeed.toFixed(2).replace(/\.00$/, '.0')}x`,
         },
       ],
     },

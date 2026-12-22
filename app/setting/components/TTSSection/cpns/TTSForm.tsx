@@ -1,12 +1,15 @@
-import { Form, Select, Slider, Row, Col, Button, Tooltip } from 'antd';
-import { SoundOutlined } from "@ant-design/icons";
-import useTranslation from "@/i18n/useTranslation";
-import { useState, useEffect } from 'react';
-import { TTSAPI } from '@/types/tts';
+'use client'
 
-const { Option } = Select;
+import { Form, Select, Slider, Row, Col, Button, Tooltip } from 'antd'
+import { PauseCircleOutlined, SoundOutlined } from '@ant-design/icons'
+import useTranslation from '@/i18n/useTranslation'
+import { useState, useEffect, useMemo } from 'react'
+import { getSystemTTSDriver } from '@/services/platform/ttsAdapter'
+import { clampTTSSpeed } from '@/store/useTTSStore'
+import type { SystemTTSConfig } from '@/types/tts'
 
-// 测试语音文本映射
+const { Option } = Select
+
 const testTextByLanguage: Record<string, string> = {
   'zh-CN': '这是一个文字转语音的测试',
   'zh-TW': '這是一個文字轉語音的測試',
@@ -19,109 +22,112 @@ const testTextByLanguage: Record<string, string> = {
   'de-DE': 'Dies ist ein Test für Text-zu-Sprache',
   'es-ES': 'Esta es una prueba de texto a voz',
   'ru-RU': 'Это тест преобразования текста в речь',
-};
-
-interface TTSConfig {
-  voiceType: string;
-  speedRatio: number;
 }
 
 interface TTSFormProps {
-  ttsConfig: TTSConfig;
-  providerId: string;
-  setTTSConfig: (provider: string, config: TTSConfig) => void;
-  TTS: TTSAPI
+  ttsConfig: SystemTTSConfig
+  providerId: 'system'
+  setTTSConfig: (provider: 'system', config: Partial<SystemTTSConfig>) => void
 }
 
 export default function TTSForm({
   ttsConfig,
   providerId,
   setTTSConfig,
-  TTS
 }: TTSFormProps) {
-  const { t } = useTranslation();
+  const { t } = useTranslation()
+  const driver = useMemo(() => getSystemTTSDriver(), [])
   const [voiceOptions, setVoiceOptions] = useState<Array<{
-    label: string;
-    options: Array<{ label: string; value: string }>;
-  }>>([]);
-  const [voiceLanguageMap, setVoiceLanguageMap] = useState<Record<string, string>>({});
+    label: string
+    options: Array<{ label: string; value: string }>
+  }>>([])
+  const [voiceLanguageMap, setVoiceLanguageMap] = useState<Record<string, string>>({})
+  const [isSpeaking, setIsSpeaking] = useState(false)
 
-  // 获取系统可用的声音列表
   useEffect(() => {
-    TTS.getVoices().then(voices => {
-      // 按语言分组
-      const voicesByLang: Record<string, { label: string, value: string }[]> = {};
-      const voiceLangMap: Record<string, string> = {};
+    let active = true
+    const loadVoices = () => {
+      void driver.getVoices().then(voices => {
+        if (!active) return
+        const voicesByLang: Record<string, { label: string; value: string }[]> = {}
+        const voiceLangMap: Record<string, string> = {}
 
-      voices.forEach(voice => {
-        const lang = voice.lang || 'Unknown';
-        if (!voicesByLang[lang]) {
-          voicesByLang[lang] = [];
-        }
-        voicesByLang[lang].push({
-          label: voice.name,
-          value: voice.name
-        });
+        voices.forEach(voice => {
+          const lang = voice.lang || 'Unknown'
+          if (!voicesByLang[lang]) {
+            voicesByLang[lang] = []
+          }
+          voicesByLang[lang].push({
+            label: voice.name,
+            value: voice.name,
+          })
+          voiceLangMap[voice.name] = lang
+        })
 
-        // 保存每个声音对应的语言
-        voiceLangMap[voice.name] = lang;
-      });
+        const allOptions = Object.entries(voicesByLang).map(([lang, items]) => ({
+          label: lang,
+          options: items,
+        }))
 
-      // 转换为分组后的选项
-      const allOptions = Object.entries(voicesByLang).map(([lang, voices]) => ({
-        label: lang,
-        options: voices
-      }));
-      
-      // 一次遍历分类，将 en-US 和 zh-CN 移到最前面
-      const priorityOptions: typeof allOptions = [];
-      const otherOptions: typeof allOptions = [];
-      
-      allOptions.forEach(opt => {
-        if (opt.label === 'en-US' || opt.label === 'zh-CN') {
-          priorityOptions.push(opt);
-        } else {
-          otherOptions.push(opt);
-        }
-      });
-      
-      setVoiceOptions([...priorityOptions, ...otherOptions]);
+        const priorityOptions: typeof allOptions = []
+        const otherOptions: typeof allOptions = []
 
-      // 保存声音到语言的映射
-      setVoiceLanguageMap(voiceLangMap);
+        allOptions.forEach(opt => {
+          if (opt.label === 'en-US' || opt.label === 'zh-CN') {
+            priorityOptions.push(opt)
+          } else {
+            otherOptions.push(opt)
+          }
+        })
+
+        setVoiceOptions([...priorityOptions, ...otherOptions])
+        setVoiceLanguageMap(voiceLangMap)
+      })
+    }
+
+    loadVoices()
+    const unsubscribe = driver.subscribeStatus(status => {
+      setIsSpeaking(status.isSpeaking)
     })
-  }, [TTS]);
 
-  // 处理声音类型变更
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener('voiceschanged', loadVoices)
+    }
+
+    return () => {
+      active = false
+      unsubscribe()
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.removeEventListener('voiceschanged', loadVoices)
+      }
+      void driver.stop()
+    }
+  }, [driver])
+
   const handleVoiceChange = (value: string) => {
     setTTSConfig(providerId, {
       ...ttsConfig,
-      voiceType: value
-    });
-  };
+      voiceType: value,
+    })
+  }
 
-  // 处理语速变更
   const handleSpeedChange = (value: number) => {
     setTTSConfig(providerId, {
       ...ttsConfig,
-      speedRatio: value
-    });
-  };
+      speedRatio: clampTTSSpeed(value),
+    })
+  }
 
-  // 测试TTS功能
   const testTTS = () => {
-    const selectedVoice = ttsConfig.voiceType;
-    const voiceLanguage = voiceLanguageMap[selectedVoice] || 'en-US';
-
-    // 获取对应语言的测试文本，如果没有则使用英文
-    const testText = testTextByLanguage[voiceLanguage] || testTextByLanguage['en-US'];
-
-    TTS.speak(
-      testText,
-      selectedVoice,
-      ttsConfig.speedRatio
-    );
-  };
+    if (isSpeaking) {
+      void driver.stop()
+      return
+    }
+    const selectedVoice = ttsConfig.voiceType
+    const voiceLanguage = voiceLanguageMap[selectedVoice] || 'en-US'
+    const testText = testTextByLanguage[voiceLanguage] || testTextByLanguage['en-US']
+    void driver.speak(testText, selectedVoice, ttsConfig.speedRatio)
+  }
 
   return (
     <div className="space-y-6">
@@ -130,7 +136,8 @@ export default function TTSForm({
           <Row gutter={8} align="middle">
             <Col>
               <Select
-                style={{ width: 240 }}
+                style={{ width: 260 }}
+                showSearch
                 value={ttsConfig.voiceType}
                 onChange={handleVoiceChange}
                 placeholder={t('settings.ttsVoice')}
@@ -147,9 +154,9 @@ export default function TTSForm({
               </Select>
             </Col>
             <Col>
-              <Tooltip title={t('settings.testVoice')}>
+              <Tooltip title={isSpeaking ? t('mobileSettings.stopSpeech') : t('settings.testVoice')}>
                 <Button
-                  icon={<SoundOutlined />}
+                  icon={isSpeaking ? <PauseCircleOutlined /> : <SoundOutlined />}
                   onClick={testTTS}
                   type="text"
                   shape="circle"
@@ -161,16 +168,16 @@ export default function TTSForm({
 
         <Form.Item label={t('settings.ttsSpeed')}>
           <Slider
-            min={0.5}
-            max={2}
-            step={0.1}
+            min={0.75}
+            max={2.0}
+            step={0.05}
             value={ttsConfig.speedRatio}
             onChange={handleSpeedChange}
-            tooltip={{ formatter: (value) => `${value}x` }}
-            style={{ width: 240 }}
+            tooltip={{ formatter: value => `${value}x` }}
+            style={{ width: 260 }}
           />
         </Form.Item>
       </Form>
     </div>
-  );
-} 
+  )
+}

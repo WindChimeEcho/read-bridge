@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useRef } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { Layout, Menu, theme } from 'antd'
 import type { MenuProps } from 'antd'
 import {
@@ -75,6 +75,15 @@ export default function DesktopSetting() {
   ]
 
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({})
+
+  useEffect(() => {
+    const hashKey = window.location.hash.replace(/^#/, '')
+    if (!hashKey) return
+    const target = sectionRefs.current[hashKey]
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [])
 
   const menuItems: MenuProps['items'] = settingsConfig.map(({ key, icon, label }) => ({
     key,

@@ -4,6 +4,12 @@ import { strToU8, zipSync } from 'fflate'
 import { initEpubBook } from '../services/Epub'
 import { initMDBook } from '../services/MD'
 import { handleFileUpload } from '../services/ServerUpload'
+import {
+  createBookFromText,
+  deriveQuickBookTitle,
+  detectQuickTextFormat,
+  estimateQuickTextChapters,
+} from '../services/TextBookImport'
 import { initTXTBook } from '../services/TXT'
 import { paragraphsToLines, splitIntoSentences } from '../services/SentenceService'
 
@@ -164,5 +170,95 @@ describe('sentence segmentation', () => {
       'Third.',
       '',
     ])
+  })
+})
+
+describe('quick paste text book import', () => {
+  it('auto-detects Markdown vs plain text reliably', () => {
+    expect(detectQuickTextFormat('Just a plain paragraph.\nAnother line of prose.')).toBe('txt')
+    expect(detectQuickTextFormat('Single **bold** phrase in a casual note.')).toBe('txt')
+    expect(detectQuickTextFormat('# Heading\n\nBody text')).toBe('md')
+    expect(detectQuickTextFormat('## Chapter 1\n\nSome text')).toBe('md')
+    expect(detectQuickTextFormat('```ts\nconst x = 1\n```')).toBe('md')
+    expect(detectQuickTextFormat('| Name | Role |\n| --- | --- |\n| Alice | Dev |')).toBe('md')
+    expect(detectQuickTextFormat('- item one\n- item two\n\n> quoted note')).toBe('md')
+  })
+
+  it('derives sensible titles from H1, first line, or fallback and ignores fenced comments', () => {
+    expect(deriveQuickBookTitle('# **Deep** Reading Notes\n\nIntro', 'md', 'Fallback')).toBe('Deep Reading Notes')
+    expect(deriveQuickBookTitle('\n\n> A quick pasted note\nSecond line', 'txt', 'Fallback')).toBe('A quick pasted note')
+    expect(deriveQuickBookTitle('---\n```', 'md', 'Pasted Note 2026-12-17')).toBe('Pasted Note 2026-12-17')
+    const fencedCommentMd = '```python\n# not a heading\nprint("hi")\n```\n\nActual first line'
+    expect(deriveQuickBookTitle(fencedCommentMd, 'md', 'Fallback')).toBe('Actual first line')
+    const longLine = 'A'.repeat(55)
+    expect(deriveQuickBookTitle(longLine, 'txt', 'Fallback')).toBe(`${'A'.repeat(40)}…`)
+  })
+
+  it('estimates Markdown chapters accurately and ignores headings inside fenced code blocks', () => {
+    const mdWithPreface = '# Book\n\nIntro paragraph.\n\n## Part 1\n\nText 1\n\n## Part 2\n\nText 2'
+    expect(estimateQuickTextChapters(mdWithPreface, 'md')).toBe(3)
+
+    const mdWithFencedH2 = '# Book\n\n## Part 1\n\n```md\n## Not a chapter\n```\n\nBody'
+    expect(estimateQuickTextChapters(mdWithFencedH2, 'md')).toBe(1)
+
+    const mdWithEmptyFenceAndHr = '# Book\n\n---\n\n```\n```\n\n## Part 1\n\nBody'
+    expect(estimateQuickTextChapters(mdWithEmptyFenceAndHr, 'md')).toBe(1)
+
+    expect(estimateQuickTextChapters('Line 1\nLine 2', 'txt')).toBe(1)
+    expect(estimateQuickTextChapters('   ', 'txt')).toBe(0)
+  })
+
+  it('creates books from pasted text with auto detection, cleaned/truncated H1, manual override, and custom titles', async () => {
+    const mdSource = '# **AI** Summary\n\n## Section A\n\nFirst paragraph.\n\n## Section B\n\nSecond paragraph.'
+    const autoResult = await createBookFromText({
+      content: mdSource,
+      formatMode: 'auto',
+      fallbackTitle: 'Fallback',
+    })
+    expect(autoResult.resolvedFormat).toBe('md')
+    expect(autoResult.book.title).toBe('AI Summary')
+    expect(autoResult.book.metadata.title).toBe('AI Summary')
+    expect(autoResult.book.chapterList).toHaveLength(2)
+
+    const longH1Source = `# ${'LongTitle'.repeat(10)}\n\nBody text.`
+    const longH1Result = await createBookFromText({
+      content: longH1Source,
+      formatMode: 'md',
+      fallbackTitle: 'Fallback',
+    })
+    expect(longH1Result.book.title.length).toBe(61)
+    expect(longH1Result.book.title.endsWith('…')).toBe(true)
+    expect(longH1Result.book.chapterList[0].title).toBe(longH1Result.book.title)
+
+    const fencedFirstSource = '```python\n# python comment\nprint(1)\n```\n\nReal paragraph'
+    const fencedFirstResult = await createBookFromText({
+      content: fencedFirstSource,
+      formatMode: 'md',
+      fallbackTitle: 'Fallback',
+    })
+    expect(fencedFirstResult.book.title).toBe('Real paragraph')
+
+    const customTitleResult = await createBookFromText({
+      content: mdSource,
+      title: 'My Custom Study Note',
+      formatMode: 'md',
+      fallbackTitle: 'Fallback',
+    })
+    expect(customTitleResult.book.title).toBe('My Custom Study Note')
+    expect(customTitleResult.book.metadata.title).toBe('My Custom Study Note')
+    expect(customTitleResult.book.fileHash).not.toBe(autoResult.book.fileHash)
+
+    const forcedTxtResult = await createBookFromText({
+      content: mdSource,
+      formatMode: 'txt',
+      fallbackTitle: 'Fallback',
+    })
+    expect(forcedTxtResult.resolvedFormat).toBe('txt')
+    expect(forcedTxtResult.book.chapterList).toHaveLength(1)
+    expect(forcedTxtResult.book.fileHash).not.toBe(autoResult.book.fileHash)
+
+    await expect(
+      createBookFromText({ content: '   \n\t  ', formatMode: 'auto' }),
+    ).rejects.toThrow(/empty/i)
   })
 })

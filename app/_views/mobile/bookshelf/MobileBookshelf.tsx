@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   BookOutlined,
+  FileTextOutlined,
   LoadingOutlined,
   PlusOutlined,
   SettingOutlined,
@@ -19,6 +20,7 @@ import MobileCoverImage from '../components/MobileCoverImage'
 import BookActionSheet from './BookActionSheet'
 import MobileBookDetails from './MobileBookDetails'
 import MobileBookEditor from './MobileBookEditor'
+import MobileQuickPasteModal from './MobileQuickPasteModal'
 
 const LONG_PRESS_MS = 500
 const MOVE_CANCEL_PX = 10
@@ -33,6 +35,7 @@ export default function MobileBookshelf() {
   const [actionBook, setActionBook] = useState<BookPreview | null>(null)
   const [detailBookId, setDetailBookId] = useState<string | null>(null)
   const [editBookId, setEditBookId] = useState<string | null>(null)
+  const [quickPasteOpen, setQuickPasteOpen] = useState(false)
 
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pressOriginRef = useRef<{ x: number; y: number } | null>(null)
@@ -83,20 +86,22 @@ export default function MobileBookshelf() {
   return (
     <div className="h-full w-full flex flex-col bg-[var(--rb-bg-canvas)] text-[var(--rb-text-primary)]">
       <header className="pt-safe shrink-0 border-b border-[var(--rb-border)] bg-[var(--rb-bg-chrome)]">
-        <div className="h-14 px-4 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <LogoIcon size={26} color="var(--rb-text-primary)" />
-            <span className="text-lg font-bold tracking-tight">Read Bridge</span>
+        <div className="h-14 px-3.5 flex items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2">
+            <span className="shrink-0 flex items-center">
+              <LogoIcon size={26} color="var(--rb-text-primary)" />
+            </span>
+            <span className="text-base sm:text-lg font-bold tracking-tight truncate">Read Bridge</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="shrink-0 flex items-center gap-1.5">
             <button
               type="button"
               disabled={isImporting}
               onClick={() => {
                 void pickAndImport()
               }}
-              className="h-9 px-3 rounded-full bg-[var(--rb-highlight-bg)] text-[var(--rb-accent)] text-xs font-semibold flex items-center gap-1.5 active:opacity-80 disabled:opacity-60"
+              className="h-9 px-2.5 rounded-full bg-[var(--rb-highlight-bg)] text-[var(--rb-accent)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 active:opacity-80 disabled:opacity-60"
               aria-label={t('mobile.import')}
             >
               {isImporting ? <LoadingOutlined /> : <PlusOutlined />}
@@ -105,8 +110,19 @@ export default function MobileBookshelf() {
 
             <button
               type="button"
+              disabled={isImporting}
+              onClick={() => setQuickPasteOpen(true)}
+              className="h-9 px-2.5 rounded-full border border-[var(--rb-border)] bg-[var(--rb-bg-surface)] text-[var(--rb-text-primary)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 active:bg-[var(--rb-bg-muted)] disabled:opacity-60"
+              aria-label={t('quickPaste.modalTitle')}
+            >
+              <FileTextOutlined />
+              <span>{t('mobile.pasteBook')}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => router.push('/setting')}
-              className="w-9 h-9 rounded-full border border-[var(--rb-border)] bg-[var(--rb-bg-surface)] flex items-center justify-center active:bg-[var(--rb-bg-muted)]"
+              className="w-9 h-9 shrink-0 rounded-full border border-[var(--rb-border)] bg-[var(--rb-bg-surface)] flex items-center justify-center active:bg-[var(--rb-bg-muted)]"
               aria-label={t('common.settings')}
             >
               <SettingOutlined className="text-base" />
@@ -143,7 +159,7 @@ export default function MobileBookshelf() {
                 })}
               </div>
             </div>
-            <span className="shrink-0 px-3.5 py-1.5 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold">
+            <span className="shrink-0 px-3.5 py-1.5 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold">
               {t('mobile.continueReading')}
             </span>
           </div>
@@ -158,17 +174,28 @@ export default function MobileBookshelf() {
             <p className="text-xs text-[var(--rb-text-secondary)] mt-1 max-w-[240px]">
               {t('mobile.emptyDesc')}
             </p>
-            <button
-              type="button"
-              disabled={isImporting}
-              onClick={() => {
-                void pickAndImport()
-              }}
-              className="mt-4 h-9 px-5 rounded-full bg-[var(--rb-accent)] text-white text-xs font-semibold flex items-center gap-1.5 active:opacity-90 disabled:opacity-60"
-            >
-              {isImporting ? <LoadingOutlined /> : <PlusOutlined />}
-              <span>{isImporting ? t('mobile.importing') : t('mobile.import')}</span>
-            </button>
+            <div className="mt-4 flex items-center justify-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={() => {
+                  void pickAndImport()
+                }}
+                className="h-9 px-5 rounded-full bg-[var(--rb-accent)] text-[var(--rb-accent-contrast)] text-xs font-semibold flex items-center gap-1.5 active:opacity-90 disabled:opacity-60"
+              >
+                {isImporting ? <LoadingOutlined /> : <PlusOutlined />}
+                <span>{isImporting ? t('mobile.importing') : t('mobile.import')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={() => setQuickPasteOpen(true)}
+                className="h-9 px-4 rounded-full border border-[var(--rb-border)] bg-[var(--rb-bg-surface)] text-[var(--rb-text-primary)] text-xs font-semibold flex items-center gap-1.5 active:bg-[var(--rb-bg-muted)] disabled:opacity-60"
+              >
+                <FileTextOutlined />
+                <span>{t('quickPaste.cardTitle')}</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-3 gap-x-3 gap-y-5">
@@ -231,6 +258,13 @@ export default function MobileBookshelf() {
         <MobileBookEditor
           bookId={editBookId}
           onClose={() => setEditBookId(null)}
+        />
+      )}
+
+      {quickPasteOpen && (
+        <MobileQuickPasteModal
+          onClose={() => setQuickPasteOpen(false)}
+          onCreated={openReader}
         />
       )}
     </div>

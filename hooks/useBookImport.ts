@@ -6,6 +6,10 @@ import { UPLOAD_CONFIG } from '@/constants/upload'
 import { useTranslation } from '@/i18n/useTranslation'
 import db from '@/services/DB'
 import { handleFileUpload } from '@/services/ServerUpload'
+import {
+  createBookFromText,
+  type QuickTextFormatMode,
+} from '@/services/TextBookImport'
 import { fileAdapter } from '@/services/platform/fileAdapter'
 import { notify } from '@/services/platform/notify'
 
@@ -132,10 +136,65 @@ export function useBookImport() {
     }
   }, [importFiles, t])
 
+  const importTextBook = useCallback(async (input: {
+    content: string
+    title?: string
+    formatMode: QuickTextFormatMode
+  }): Promise<{ bookId: string | null; title?: string; isDuplicate?: boolean }> => {
+    if (importingRef.current) {
+      return { bookId: null }
+    }
+
+    if (!input.content.trim()) {
+      notify.error(t('quickPaste.emptyContent'))
+      return { bookId: null }
+    }
+
+    importingRef.current = true
+    setIsImporting(true)
+
+    try {
+      const now = new Date()
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const fallbackTitle = t('quickPaste.defaultTitle', { date: today })
+      const { book } = await createBookFromText({
+        content: input.content,
+        title: input.title,
+        formatMode: input.formatMode,
+        fallbackTitle,
+      })
+
+      const id = await db.addBook(book)
+      notify.success(t('quickPaste.createSuccess', { title: book.title }))
+      return { bookId: id, title: book.title }
+    } catch (error) {
+      console.error('Failed to create book from pasted text:', error)
+      const errorMessage = extractErrorMessage(error)
+      if (errorMessage === 'Book already exists') {
+        notify.warning(t('quickPaste.duplicateBook'))
+        return { bookId: null, isDuplicate: true }
+      }
+      if (errorMessage === 'File size too large') {
+        notify.error(t('quickPaste.contentTooLarge'))
+        return { bookId: null }
+      }
+      notify.error(
+        errorMessage
+          ? t('quickPaste.createFailedWithError', { error: errorMessage })
+          : t('quickPaste.createFailed'),
+      )
+      return { bookId: null }
+    } finally {
+      importingRef.current = false
+      setIsImporting(false)
+    }
+  }, [t])
+
   return {
     isImporting,
     progress,
     importFiles,
     pickAndImport,
+    importTextBook,
   }
 }
